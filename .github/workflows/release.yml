@@ -51,7 +51,7 @@ jobs:
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
-      - name: Build static Linux musl binary
+      - name: Build static Linux musl binaries
         if: matrix.musl_docker
         shell: bash
         run: |
@@ -65,10 +65,14 @@ jobs:
             rust:alpine \
             sh -euxc '
               apk add --no-cache build-base linux-headers cmake perl
-              cargo build --release --locked --target "$TARGET"
-              "target/$TARGET/release/konyac" --version
+              cargo build --release --locked --workspace --target "$TARGET"
+              for bin in konyac konyac-tui konyac-vocabd konyac-vocab; do
+                "target/$TARGET/release/$bin" --version
+              done
             '
-          file "target/${TARGET}/release/konyac"
+          for bin in konyac konyac-tui konyac-vocabd konyac-vocab; do
+            file "target/${TARGET}/release/${bin}"
+          done
 
       - name: Setup Rust (macOS)
         if: ${{ !matrix.musl_docker }}
@@ -80,12 +84,14 @@ jobs:
         if: ${{ !matrix.musl_docker }}
         uses: Swatinem/rust-cache@v2
 
-      - name: Build macOS binary
+      - name: Build macOS binaries
         if: ${{ !matrix.musl_docker }}
         shell: bash
         run: |
-          cargo build --release --locked --target "${{ matrix.target }}"
-          "target/${{ matrix.target }}/release/konyac" --version
+          cargo build --release --locked --workspace --target "${{ matrix.target }}"
+          for bin in konyac konyac-tui konyac-vocabd konyac-vocab; do
+            "target/${{ matrix.target }}/release/${bin}" --version
+          done
 
       - name: Package release archive
         shell: bash
@@ -95,11 +101,13 @@ jobs:
           NAME="konyac-${TAG}-${TARGET}"
           STAGE="dist/${NAME}"
           mkdir -p "$STAGE"
-          cp "target/${TARGET}/release/konyac" "$STAGE/konyac"
-          chmod 755 "$STAGE/konyac"
-          cp LICENSE README.md config.example.toml "$STAGE/"
+          for bin in konyac konyac-tui konyac-vocabd konyac-vocab; do
+            cp "target/${TARGET}/release/${bin}" "$STAGE/${bin}"
+            chmod 755 "$STAGE/${bin}"
+          done
+          cp LICENSE README.md README.zh-CN.md config.example.toml "$STAGE/"
           if [[ "$TARGET" == *"-linux-"* ]]; then
-            cp packaging/systemd/konyac.service "$STAGE/konyac.service"
+            cp packaging/systemd/konyac.service packaging/systemd/konyac-vocabd.service "$STAGE/"
           fi
           tar -C dist -czf "dist/${NAME}.tar.gz" "$NAME"
           rm -rf "$STAGE"
@@ -195,7 +203,7 @@ jobs:
           mkdir -p tap/Formula
           cat > tap/Formula/konyac.rb <<EOF
           class Konyac < Formula
-            desc "Lightweight AI translation daemon and CLI for Linux and macOS"
+            desc "AI translation gateway, unified terminal UI, and offline FSRS-5 vocabulary suite"
             homepage "https://github.com/lhxn/Konyac"
             version "${VERSION}"
             license "MIT"
@@ -223,18 +231,26 @@ jobs:
             end
 
             def install
-              bin.install "konyac"
+              bin.install "konyac", "konyac-tui", "konyac-vocabd", "konyac-vocab"
               pkgshare.install "config.example.toml"
             end
 
             def caveats
               <<~EOS
-                Create your configuration before starting the daemon:
+                Create your translation configuration before starting the daemon:
                   mkdir -p ~/.config/konyac
                   cp #{opt_pkgshare}/config.example.toml ~/.config/konyac/config.toml
 
-                Then start the background daemon with:
+                Start the translation daemon with:
                   brew services start konyac
+
+                Start the offline vocabulary daemon (optional, needed for Wordbook & Review):
+                  konyac-vocabd
+
+                Then launch the unified terminal UI:
+                  konyac-tui
+                  konyac-tui --vocab
+                  konyac-tui --review
               EOS
             end
 
@@ -247,6 +263,9 @@ jobs:
 
             test do
               assert_match version.to_s, shell_output("#{bin}/konyac --version")
+              assert_predicate bin/"konyac-tui", :executable?
+              assert_predicate bin/"konyac-vocabd", :executable?
+              assert_predicate bin/"konyac-vocab", :executable?
             end
           end
           EOF

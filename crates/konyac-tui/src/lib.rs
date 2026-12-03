@@ -1,0 +1,13 @@
+pub mod app;
+pub mod cli;
+pub mod client;
+pub mod clipboard;
+pub mod config;
+pub mod editor_layout;
+pub mod history;
+pub mod keymap;
+pub mod markdown;
+pub mod schemas;
+pub mod tty_handoff;
+pub mod ui;
+pub mod vocab;

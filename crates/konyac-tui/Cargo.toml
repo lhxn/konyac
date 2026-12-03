@@ -1,0 +1,32 @@
+[package]
+name = "konyac-tui"
+version = "0.1.0"
+description = "Terminal interface for translation, vocabulary capture, and spaced repetition"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+base64 = "0.22"
+bytes.workspace = true
+clap.workspace = true
+crossterm = "0.29"
+eventsource-stream.workspace = true
+futures-util.workspace = true
+libc.workspace = true
+ratatui = "0.30"
+reqwest = { workspace = true, features = ["http2", "stream"] }
+rustix = { workspace = true, features = ["event", "pipe", "termios"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["io-util", "process", "rt-multi-thread"] }
+toml.workspace = true
+unicode-segmentation = "1"
+unicode-width = "0.2"
+uuid.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+tempfile.workspace = true

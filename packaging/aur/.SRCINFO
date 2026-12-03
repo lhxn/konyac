@@ -1,5 +1,5 @@
 pkgbase = konyac-bin
-	pkgdesc = Lightweight AI translation daemon and CLI supporting OpenAI, Anthropic, and Gemini
+	pkgdesc = AI translation gateway, unified terminal UI, and offline FSRS-5 vocabulary suite
 	pkgver = 0.1.1
 	pkgrel = 1
 	url = https://github.com/lhxn/Konyac
@@ -7,6 +7,9 @@ pkgbase = konyac-bin
 	arch = aarch64
 	license = MIT
 	provides = konyac
+	provides = konyac-tui
+	provides = konyac-vocabd
+	provides = konyac-vocab
 	conflicts = konyac
 	options = !debug
 	options = !strip

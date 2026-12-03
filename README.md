@@ -1,182 +1,179 @@
 # konyac
 
+**English** | [简体中文](README.zh-CN.md)
+
 [![CI](https://github.com/lhxn/Konyac/actions/workflows/ci.yml/badge.svg)](https://github.com/lhxn/Konyac/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/lhxn/Konyac)](https://github.com/lhxn/Konyac/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey)
 
-基于 Rust 的轻量级 AI 翻译守护进程与 CLI（Linux / macOS），采用 Client / Daemon 架构。
+A fast, pure UTF-8 Rust suite for AI translation, unified terminal workflow, and 100% offline personal vocabulary management & spaced repetition (`FSRS-5`) across Linux and macOS.
 
-- **多协议支持**：原生适配 OpenAI Responses、Anthropic Messages、Google Gemini Interactions，统一支持 `max_tokens`、`thinking`、`prompt_cache`、`json_schema`、自定义 `headers` 与多模态图片翻译。
-- **双栈监听**：支持 Unix Domain Socket、TCP 或同时监听（客户端优先走 Unix Socket 并自动回退 TCP）。
-- **流式与容错**：SSE 流式输出、HTTP/2 空闲保活、首字节前瞬断与 `429`/`502`/`503`/`504` 自动退避重试。
+## Architecture Overview (Dual Daemons + Unified TUI)
 
-## 安装
+```text
+  konyac (CLI / Gateway Daemon)          konyac-vocabd (100% Offline Daemon)
+  ├─ HTTP/SSE (/health, /translate)      ├─ HTTP-over-UDS (api_version = 1)
+  ├─ OpenAI / Chat / Anthropic / Gemini  ├─ SQLite WAL + FTS5 + FSRS-5
+  └─ In-memory [cache] & SIGHUP reload   └─ Zero network / zero LLM calls
+              ▲                                      ▲
+              │ Unix Socket / TCP (SSE)              │ Unix Socket (0600, SO_PEERCRED)
+              └──────────────────┬───────────────────┘
+                                 │
+                        konyac-tui (Unified TUI)
+                        ├─ Translate (streaming + Follow-up)
+                        ├─ Vocab Workbench + Card/Tip Preview
+                        └─ Offline Wordbook + FSRS-5 Review
+                                 │
+                        konyac-vocab (Headless CLI: export / status)
+```
 
-### Homebrew（macOS / Linux）
+- **`konyac`**: Stateless, pure UTF-8 AI translation & structured-output daemon and CLI supporting OpenAI Responses (`openai`), OpenAI Chat Completions (`openai-chat`), Anthropic Messages (`anthropic`), and Google Gemini Interactions (`gemini`).
+- **`konyac-tui`**: Cross-platform pure UTF-8 terminal UI combining live streaming translation, dual-origin AI follow-up, Vocab Workbench extraction, Card/Tip previews (with inline Tip editing), offline Wordbook management, and FSRS-5 flashcard review.
+- **`konyac-vocabd`**: 100% offline, zero-LLM vocabulary daemon over Unix Domain Socket backed by SQLite WAL + FTS5 (`vocab.db`).
+- **`konyac-vocab`**: Headless CLI for scripting exports (`Anki TSV` / `JSON`) and database status checks against `konyac-vocabd`.
+
+## Key Features
+
+### Translation Gateway (`konyac`)
+- **4 Native LLM Protocols**: `openai`, `openai-chat`, `anthropic`, and `gemini`, with unified `thinking`, `max_tokens`, `prompt_cache`, `json_schema`, and custom `headers` (`${ENV_VAR}` expansion).
+- **Dual-Stack & Resilience**: Listens on Unix socket, TCP, or both (clients try Unix socket first and fall back cleanly to TCP); automatic backoff retries for transient failures (`429`/`502`/`503`/`504`/`529` and pre-first-byte drops), `[limits].max_concurrent` admission control, optional LRU+TTL `[cache]` (with `no_cache` retry support and valid-JSON schema gating), `SIGHUP` hot reload, and systemd `Type=notify`.
+
+### Unified Terminal UI (`konyac-tui`)
+- **3 Primary Tabs**: Switch cleanly between **Translate**, **Wordbook**, and **Review** with `Tab` / `Shift+Tab` in Normal mode. Standalone `--vocab` and `--review` modes run completely offline even when `konyac` is down.
+- **Dual-Origin Follow-up**: Press `f` from Translate, a Wordbook entry, or a revealed Review card to ask contextual follow-up questions without overwriting your translation follow-up history (`Esc` returns to the exact origin view).
+- **Vocab Workbench & Previews**: Press `v` (or enable `auto_extract`) to extract candidate terms filtered by CEFR level (`A1`–`C2`). Preview generated cards (`CardPreview`) or distilled notes (`TipPreview`), including fallback full-card creation so no tip-only orphan entry is created.
+- **Inline Tip Editing**: Inside `TipPreview`, press `e` to adjust `Kind`, `Title`, and multi-line Markdown `Content` (`Tab` switches fields, `←`/`→`/`Space` cycles `Kind`, `Enter` inserts newlines, `Ctrl+S` or `Alt+Enter` applies, `Esc` cancels edit without closing the preview).
+- **Wordbook & FSRS-5 Review**: Live prefix/FTS5 search (`/`), status & kind filters, entry metadata & Tip management (`e`/`t`/`T`/`{`/`}`/`x`), safe entry (`d`) and non-last sense (`D`) deletion, and fixed-frame FSRS-5 review (`Space` reveal, `1`–`4` Again/Hard/Good/Easy with idempotency keys).
+- **Terminal-Native I/O**: `/dev/tty` isolation (supports piped `stdin` and redirected `stdout`), `dark` / `light` / `ansi` theme presets + Nerd/Unicode/ASCII icons, optional SGR mouse support (`mouse = true`), and pure UTF-8 clipboard integration via **OSC 52** (with GNU Screen DCS chunking), optional `copy_cmd`, or `--output-file`.
+
+### Offline Storage & CLI (`konyac-vocabd`, `konyac-vocab`)
+- **Local Security**: Unix socket only (`$XDG_RUNTIME_DIR/konyac-vocabd/vocabd.sock` or `/tmp/konyac-vocabd-<uid>/vocabd.sock`), `0700`/`0600` permissions, `SO_PEERCRED` same-UID verification, and persistent storage checks for `vocab.db`.
+- **Safe Export**: Atomic Anki TSV (stable UUIDv7 `entry.id` first column, multi-sense formatted cards) and full JSON backup exports (`konyac-vocab export`), refusing symlink or database/WAL overwrites.
+
+## Installation
+
+### Homebrew (macOS / Linux)
 
 ```bash
 brew install lhxn/tap/konyac
 brew services start konyac
 ```
 
-### Arch Linux
+### Arch Linux (AUR)
 
 ```bash
 git clone https://github.com/lhxn/Konyac.git
 cd Konyac/packaging/aur && makepkg -si
-systemctl --user enable --now konyac
+systemctl --user enable --now konyac konyac-vocabd
 ```
 
-### 预编译二进制 / Cargo 源码构建
+### Prebuilt Binaries
 
-可从 [Releases](https://github.com/lhxn/Konyac/releases/latest) 下载预编译包，或直接从源码安装：
+Download prebuilt archives (`konyac`, `konyac-tui`, `konyac-vocabd`, `konyac-vocab`) from [Releases](https://github.com/lhxn/Konyac/releases/latest).
+
+### Build from Source (Cargo Workspace)
 
 ```bash
-cargo install --path . --root "$HOME/.local"
+cargo install --path crates/konyac --root "$HOME/.local"
+cargo install --path crates/konyac-tui --root "$HOME/.local"
+cargo install --path crates/konyac-vocabd --root "$HOME/.local"
+cargo install --path crates/konyac-vocab --root "$HOME/.local"
 ```
 
-## 快速开始
+## Quick Start
+
+### 1. Configure & Start Daemons
 
 ```bash
 mkdir -p ~/.config/konyac
 cp config.example.toml ~/.config/konyac/config.toml
 
-# 启动守护进程（或 systemctl --user enable --now konyac）
+# Start translation gateway (or via systemd/brew services)
 konyac serve
+
+# Start offline vocabulary daemon (in another terminal or systemd user unit)
+konyac-vocabd
 ```
+
+### 2. CLI & Unified TUI Usage
 
 ```bash
-konyac ephemeral                                 # 单词查询（词典模式）
-konyac "Concurrency is not parallelism."         # 句子翻译
-git log -1 --pretty=%B | konyac                  # 管道输入
-konyac -t ja "Hello world"                       # 指定目标语言
-konyac -s ollama -m qwen2.5:7b "Translate this"  # 指定服务与模型
-konyac -e "保留专业名词" "Zero-cost abstractions" # 附加指令
-konyac --thinking low "Hello world"              # 调整推理深度
-konyac -i screenshot.png                         # 图片翻译
+# Quick CLI translation
+konyac ephemeral
+konyac -t ja "Hello world"
+git log -1 --pretty=%B | konyac
+konyac -- health                        # translate a word matching a subcommand
+konyac health                           # inspect daemon status & models
+
+# Unified TUI modes
+konyac-tui "Concurrency is not parallelism."
+konyac-tui --popup "Hello world"
+konyac-tui --vocab                      # offline Wordbook view
+konyac-tui --review                     # offline FSRS-5 Review view
+
+# Headless vocabulary operations
+konyac-vocab status --json
+konyac-vocab export --format anki_tsv --output vocab.tsv
+konyac-vocab export --format json --output vocab.json
 ```
 
-## CLI 参数
+### 3. External Clipboard & OCR Pipelines
 
-| 参数 | 环境变量 | 说明 |
-| :--- | :--- | :--- |
-| `[TEXT]...` | - | 待翻译文本（留空时从 stdin 读取；传 `-i` 时可选） |
-| `-t, --target <LANG>` | - | 覆盖默认目标语言 |
-| `-s, --service <NAME>` | - | 覆盖默认 LLM 服务 |
-| `-m, --model <MODEL>` | - | 覆盖默认模型 |
-| `--thinking <LEVEL>` | - | 推理深度：`minimal`、`low`、`medium`、`high` |
-| `-i, --image <FILE>` | - | 图片翻译（PNG/JPEG/WebP/GIF，可多次指定） |
-| `-e, --extra <TEXT>` | - | 额外上下文或指令 |
-| `-c, --config <FILE>` | `KONYAC_CONFIG` | 配置文件路径 |
-| `--endpoint <URL>` | `KONYAC_ENDPOINT` | 指定 Daemon 地址（`http://...`、`https://...` 或 `unix:/path/to.sock`） |
+```bash
+# Wayland primary selection -> popup TUI (copies via OSC 52; optional copy_cmd / --output-file)
+wl-paste --primary | konyac-tui --popup
 
-子命令：
-- `konyac serve [--tcp <ADDR>] [-u <SOCKET>]`：启动守护进程
-- `konyac health`：查看服务状态、默认语言及已加载的服务与模型
+# Wayland OCR screenshot -> konyac-tui
+grim -g "$(slurp)" - | tesseract stdin stdout -l eng+chi_sim | konyac-tui --popup
 
-## 配置 (`~/.config/konyac/config.toml`)
+# macOS clipboard -> popup TUI -> sync back via pbcopy on copy-and-quit (`Y`)
+tmp=$(mktemp)
+pbpaste | konyac-tui --popup --output-file "$tmp"
+[ -s "$tmp" ] && pbcopy < "$tmp"
+rm -f "$tmp"
+```
 
-首个 `[[service]]` 及其首个模型为默认项；`api_key` 可选，支持 `${ENV_VAR}` 注入环境变量。完整模板见 [`config.example.toml`](config.example.toml)。
+## Configuration
+
+### `konyac` (`~/.config/konyac/config.toml`)
+
+See [`config.example.toml`](config.example.toml) for all options (`[server]`, `[limits]`, `[cache]`, `[[service]]`, `[prompt]`).
 
 ```toml
-# 默认同时启用自适应 Unix Socket（Linux: $XDG_RUNTIME_DIR/konyac.sock，macOS: $TMPDIR/konyac-<uid>/konyac.sock）
-# 与 TCP (127.0.0.1:16742)；如需单栈监听或改端口，取消注释 [server] 并只保留对应项：
-# [server]
-# unix = "/run/user/1000/konyac.sock"
-# tcp = "127.0.0.1:16742"
-
-[[service]]
-name = "ollama"
-protocol = "openai"
-base_url = "http://localhost:11434/v1"
-models = ["qwen2.5:7b"]
-
 [[service]]
 name = "deepseek"
-protocol = "openai"
+protocol = "openai-chat"
 base_url = "https://api.deepseek.com"
 api_key = "${DEEPSEEK_API_KEY}"
 models = ["deepseek-flash"]
-# max_tokens = 8192
-# thinking = "low"
-# prompt_cache = true
-# headers = { "HTTP-Referer" = "https://example.com" }
 
 [prompt]
 target_lang = "zh-CN"
 ```
 
-| `protocol` | 上游接口 | 官方 `base_url` |
-| :--- | :--- | :--- |
-| `openai` | `POST /v1/responses` | `https://api.openai.com/v1` |
-| `anthropic` | `POST /v1/messages` (`2026-10-21`) | `https://api.anthropic.com/v1` |
-| `gemini` | `POST /v1/interactions` | `https://generativelanguage.googleapis.com` |
+- Setting `KONYAC_TCP_TOKEN` enforces `Authorization: Bearer <token>` on all TCP requests (required when binding non-loopback addresses).
 
-- **Unix Socket**：默认位于 `$XDG_RUNTIME_DIR/konyac.sock`，通过文件权限控制访问。
-- **TCP 鉴权**：设置 `KONYAC_TCP_TOKEN` 后所有 TCP 请求均需携带 `Authorization: Bearer <token>`（CLI 会自动读取同名环境变量）；监听非回环地址时必须设置该变量。
+### `konyac-tui` (`~/.config/konyac/tui.toml`, optional)
 
-## HTTP API
+Common options in `tui.toml`: `secondary_lang`, `cefr_level` (`A1`–`C2`), `theme` (`"dark"` | `"light"` | `"ansi"`), `accent_color`, `icons` (`"nerd"` | `"unicode"` | `"ascii"`), `mouse` (`true` | `false`), `auto_extract`, `history_max_entries` (`0` disables history writes while preserving existing disk entries), `copy_cmd`, `vocabd_socket`, and custom `[keybindings.*]`.
 
-### `GET /health`
+## Workspace Layout & Documentation
 
-```json
-{
-  "status": "ok",
-  "version": "0.1.1",
-  "target_lang": "zh-CN",
-  "services": [
-    {
-      "name": "deepseek",
-      "protocol": "openai",
-      "models": ["deepseek-flash"],
-      "thinking": "low"
-    }
-  ]
-}
-```
-
-### `POST /translate` (`text/event-stream`)
-
-| 字段 | 类型 | 必填 | 说明 |
-| :--- | :--- | :---: | :--- |
-| `text` | `string` | 否 | 待翻译文本（与 `images` 不能同时为空） |
-| `images` | `array` | 否 | 最多 4 张图片（总 base64 ≤ 12 MiB），格式：`{"mime_type":"image/png","data":"<base64>"}` |
-| `target_lang` | `string` | 否 | 目标语言（默认取 `[prompt].target_lang`） |
-| `service` | `string` | 否 | 服务名（默认取首个 `[[service]]`） |
-| `model` | `string` | 否 | 模型名（须属于所选服务） |
-| `thinking` | `string` | 否 | `minimal`、`low`、`medium`、`high` |
-| `system` | `string` | 否 | 覆盖系统提示词（支持 `{target_lang}` 占位符） |
-| `extra` | `string` | 否 | 追加指令或术语说明 |
-| `history` | `array` | 否 | 多轮上下文：`[{"role":"user\|assistant","content":"..."}]` |
-| `json_schema` | `object` | 否 | 结构化输出 JSON Schema |
-| `cache_key` | `string` | 否 | 自定义 OpenAI `prompt_cache_key` |
-
-#### SSE 事件与错误码
-
-- 文本块：`data: <chunk>`
-- 正常结束：`event: done` + `data: [DONE]`
-- 流内错误：`event: error` + `data: {"code":"...","error":"..."}`（与非 200 HTTP 错误响应体结构一致）
-
-| 错误码 | 说明 |
+| Path | Description |
 | :--- | :--- |
-| `invalid_request` | 参数缺失、类型错误、空输入或图片格式非法 |
-| `service_not_configured` / `model_not_configured` | 服务或模型未配置 |
-| `unauthorized` / `forbidden` | TCP Token 或 Host 校验被拒绝 |
-| `upstream_timeout` / `upstream_interrupted` | 上游超时或流中途断开 |
-| `rate_limited` | 上游触发频率或配额限制 |
-| `output_truncated` | 达到最大输出 token 上限 |
-| `content_blocked` | 上游安全策略拦截 |
-| `upstream_error` | 其他上游错误 |
+| [`crates/konyac`](crates/konyac) | Translation HTTP/SSE daemon & CLI |
+| [`crates/konyac-tui`](crates/konyac-tui) | Unified pure UTF-8 TUI (Translate, Follow-up, Workbench, Wordbook, Review) |
+| [`crates/vocab-core`](crates/vocab-core) | Pure vocabulary domain models, normalization, FSRS-5, immutable `v1` schemas, exporters |
+| [`crates/konyac-vocabd`](crates/konyac-vocabd) | Offline SQLite WAL + FTS5 HTTP-over-UDS daemon |
+| [`crates/konyac-vocab`](crates/konyac-vocab) | Headless CLI (`export`, `status`) |
+| [`docs/API_SPEC.md`](docs/API_SPEC.md) | `konyac` HTTP/SSE API, discovery, auth & cache contract |
+| [`docs/DESIGN.md`](docs/DESIGN.md) | `konyac-tui` UI architecture, keymaps, `Esc` ladder & `/dev/tty` design |
+| [`docs/VOCABD_SPEC.md`](docs/VOCABD_SPEC.md) | `konyac-vocabd` UDS API, SQLite schema, FSRS-5 & immutable `v1` schemas |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | `konyac` gateway internals, drivers & `SIGHUP` reload |
+| [`docs/VOCAB_ARCHITECTURE.md`](docs/VOCAB_ARCHITECTURE.md) | `vocab-core` / `konyac-vocabd` / `konyac-vocab` internals |
+| [`packaging/`](packaging) | Systemd user units and AUR `PKGBUILD` |
 
-```bash
-# TCP
-curl -N -X POST http://127.0.0.1:16742/translate \
-  -H "Content-Type: application/json" \
-  -d '{"text":"Hello world"}'
+## License
 
-# Unix Socket
-curl -N -X POST --unix-socket /run/user/1000/konyac.sock http://localhost/translate \
-  -H "Content-Type: application/json" \
-  -d '{"text":"Hello world","target_lang":"ja"}'
-```
+[MIT](LICENSE)

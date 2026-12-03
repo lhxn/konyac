@@ -1,0 +1,16 @@
+[Unit]
+Description=konyac-vocabd local vocabulary SQLite/FSRS UDS daemon
+Documentation=https://github.com/lhxn/Konyac
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/konyac-vocabd
+Restart=on-failure
+RestartSec=2
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

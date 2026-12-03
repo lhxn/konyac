@@ -4,8 +4,9 @@ Documentation=https://github.com/lhxn/Konyac
 After=network.target
 
 [Service]
-Type=simple
+Type=notify
 ExecStart=/usr/bin/konyac serve
+ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=3s
 Environment=RUST_LOG=info

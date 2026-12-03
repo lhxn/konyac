@@ -1,5 +1,5 @@
 # ==============================================================================
-# konyac (AI Translator Daemon) Example Configuration
+# konyac (UTF-8 Text Translation Daemon) Example Configuration
 #
 # Copy to ~/.config/konyac/config.toml (or $XDG_CONFIG_HOME/konyac/config.toml).
 # The first [[service]] entry and its first model are used as defaults.
@@ -14,24 +14,33 @@
 # unix = "/run/user/1000/konyac.sock"
 # tcp = "127.0.0.1:16742"
 
+# Concurrency admission limit shared across TCP and Unix listeners (default: 32)
+# [limits]
+# max_concurrent = 32
+
+# Optional in-memory LRU+TTL translation cache (disabled by default when max_entries = 0)
+# [cache]
+# max_entries = 256
+# ttl_secs = 300
+# max_bytes = 4194304
+
 # --- Local or LAN LLM service (e.g., Ollama 0.13.3+ with Responses API) ---
 # [[service]]
 # name = "ollama"
-# protocol = "openai"                  # Protocol: openai, anthropic, gemini
+# protocol = "openai"                  # Protocol: openai, openai-chat, anthropic, gemini
 # base_url = "http://localhost:11434/v1"
 # models = ["qwen2.5:7b", "llama3.2"]
 
-# --- DeepSeek Responses API ---
+# --- OpenAI Chat Completions compatible service (e.g., DeepSeek / OpenRouter / vLLM / llama.cpp) ---
 # [[service]]
 # name = "deepseek"
-# protocol = "openai"
+# protocol = "openai-chat"
 # base_url = "https://api.deepseek.com"
 # api_key = "${DEEPSEEK_API_KEY}"
 # models = ["deepseek-flash"]
 # thinking = "low"                     # Optional default: minimal, low, medium, high
-# prompt_cache = true                  # Optional: enable prompt cache routing key
 # max_tokens = 8192                    # Optional output token limit
-# headers = { "HTTP-Referer" = "https://example.com" } # Custom headers (supports ${ENV_VAR})
+# headers = { "HTTP-Referer" = "https://example.com" } # Custom headers (supports embedded ${ENV_VAR})
 
 # --- Anthropic Claude Messages API ---
 # [[service]]

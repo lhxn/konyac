@@ -1,0 +1,27 @@
+[package]
+name = "konyac"
+version = "0.1.1"
+description = "HTTP and SSE gateway for LLM-powered translation"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+axum.workspace = true
+bytes.workspace = true
+clap.workspace = true
+eventsource-stream.workspace = true
+futures-util.workspace = true
+httpdate = "1"
+hyper.workspace = true
+reqwest = { workspace = true, features = ["http2", "stream", "system-proxy"] }
+rustix = { workspace = true, features = ["net"] }
+serde.workspace = true
+serde_json.workspace = true
+subtle = "2.6.1"
+tokio = { workspace = true, features = ["rt"] }
+toml.workspace = true
+
+[dev-dependencies]
+tower = { version = "0.5.3", features = ["util"] }
