@@ -1172,6 +1172,29 @@ def run_case(flag=None):
                     seen.extend(os.read(master, 65536))
             raise AssertionError(f"missing {marker!r}, exit={proc.poll()}: {seen[-5000:]!r}")
 
+        def wait_exit(timeout=4):
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                if select.select([master], [], [], 0.05)[0]:
+                    try:
+                        chunk = os.read(master, 65536)
+                        if chunk:
+                            seen.extend(chunk)
+                    except OSError:
+                        pass
+                rc = proc.poll()
+                if rc is not None:
+                    while select.select([master], [], [], 0)[0]:
+                        try:
+                            chunk = os.read(master, 65536)
+                            if not chunk:
+                                break
+                            seen.extend(chunk)
+                        except OSError:
+                            break
+                    return rc
+            raise subprocess.TimeoutExpired(proc.args, timeout)
+
         try:
             if flag is None:
                 for word in (b"hello", b"piped", b"world"):
@@ -1211,9 +1234,7 @@ def run_case(flag=None):
                 expect(b"reviews")
 
             os.write(master, b"q")
-            assert proc.wait(timeout=4) == 0
-            while select.select([master], [], [], 0)[0]:
-                seen.extend(os.read(master, 65536))
+            assert wait_exit(4) == 0
             for seq in (b"\x1b[?1049h", b"\x1b[?1049l", b"\x1b[?2004l", b"\x1b[<u"):
                 assert seq in seen, f"missing terminal sequence {seq!r}"
             assert seen.count(b"\x1b[?1049h") == seen.count(b"\x1b[?1049l") == 1
@@ -1221,6 +1242,9 @@ def run_case(flag=None):
             assert stdout.tell() == 0, "TUI wrote to redirected stdout"
         finally:
             if proc.poll() is None:
+                if master is not None:
+                    os.close(master)
+                    master = None
                 proc.kill()
                 proc.wait(timeout=3)
             for fd in (master, slave, pipe_w):
@@ -1582,13 +1606,15 @@ async fn workbench_prefetch_and_manual_preview_run_in_parallel() {
                         });
                         if lemma == "ubiquitous" {
                             assert_eq!(input["existing_senses"][0]["gloss"], "everywhere");
-                            if is_workbench {
-                                assert_eq!(schema["properties"], SchemaManifest::bundled().schemas.vocab_card_v1["properties"]);
-                                card
-                            } else {
-                                assert_eq!(schema["properties"]["matched_sense_id"]["type"], json!(["string", "null"]));
-                                json!({"matched_sense_id": null, "card": card})
-                            }
+                            assert_eq!(
+                                schema["properties"]["matched_sense_id"]["type"],
+                                json!(["string", "null"])
+                            );
+                            assert_eq!(
+                                schema["properties"]["card"]["properties"],
+                                SchemaManifest::bundled().schemas.vocab_card_v1["properties"]
+                            );
+                            json!({"matched_sense_id": null, "card": card})
                         } else {
                             assert_ne!(lemma, "resilient", "covered rows must use the stored card");
                             assert_eq!(schema["properties"]["senses"]["minItems"], 1);
@@ -1712,6 +1738,29 @@ def expect(marker):
                 return
     raise AssertionError(f"missing {marker!r}: {output[-5000:]!r}")
 
+def drain_for(seconds):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        remaining = max(0.0, deadline - time.monotonic())
+        if select.select([master], [], [], min(0.05, remaining))[0]:
+            try:
+                os.read(master, 65536)
+            except OSError:
+                break
+
+def wait_exit(timeout=4):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if select.select([master], [], [], 0.05)[0]:
+            try:
+                os.read(master, 65536)
+            except OSError:
+                pass
+        rc = proc.poll()
+        if rc is not None:
+            return rc
+    raise subprocess.TimeoutExpired(proc.args, timeout)
+
 try:
     expect(b"translationready")
     os.write(master, b"v")
@@ -1719,20 +1768,24 @@ try:
     os.write(master, b"aubiquitous\r")
     expect(b"previewcardready")
     os.write(master, b"\x1b")
-    time.sleep(0.1)
+    drain_for(0.1)
     os.write(master, b"vG")
     expect(b"storedcardready")
     os.write(master, b"aresilient\r")
     expect(b"storedipa")
     os.write(master, b"\x1b")
-    time.sleep(0.1)
+    drain_for(0.1)
     os.write(master, b"q")
-    assert proc.wait(timeout=3) == 0
+    assert wait_exit(4) == 0
 finally:
     if proc.poll() is None:
+        if master is not None:
+            os.close(master)
+            master = None
         proc.kill()
         proc.wait(timeout=2)
-    os.close(master)
+    if master is not None:
+        os.close(master)
 "#;
     let child = tokio::process::Command::new("python3")
         .arg("-c")
