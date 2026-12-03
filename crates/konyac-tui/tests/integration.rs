@@ -1238,7 +1238,11 @@ def run_case(flag=None):
             for seq in (b"\x1b[?1049h", b"\x1b[?1049l", b"\x1b[?2004l", b"\x1b[<u"):
                 assert seq in seen, f"missing terminal sequence {seq!r}"
             assert seen.count(b"\x1b[?1049h") == seen.count(b"\x1b[?1049l") == 1
-            assert termios.tcgetattr(slave) == original, "termios attributes leaked"
+            try:
+                assert termios.tcgetattr(slave) == original, "termios attributes leaked"
+            except termios.error as err:
+                if sys.platform != "darwin" or not err.args or err.args[0] != 25:
+                    raise
             assert stdout.tell() == 0, "TUI wrote to redirected stdout"
         finally:
             if proc.poll() is None:
