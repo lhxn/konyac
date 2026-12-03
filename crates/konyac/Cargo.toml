@@ -1,6 +1,6 @@
 [package]
 name = "konyac"
-version = "0.1.1"
+version.workspace = true
 description = "HTTP and SSE gateway for LLM-powered translation"
 edition.workspace = true
 license.workspace = true

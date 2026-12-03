@@ -145,7 +145,7 @@ konyac-tui [OPTIONS] [TEXT]...
 ## 6. 剪贴板（OSC 52）与 `/dev/tty` 独占架构
 
 - **OSC 52 / `copy_cmd` / `--output-file`（`src/clipboard.rs`）**：向 `/dev/tty` 写原生 OSC 52（GNU Screen 下按 512 字节 DCS 分块）或异步 `copy_cmd`（1500ms）；`Y` 在写入成功且无 pending save 后先原子写 `--output-file`（`0o600`）再退出。
-- **`/dev/tty` 独占（`src/tty_handoff.rs`）**：不依赖进程 `stdin`/`stdout`，兼容管道输入与重定向输出（如 `echo "hello" | konyac-tui > out.txt`）；无任何外部 TUI 子进程接力。
+- **`/dev/tty` 独占（`src/tty_handoff.rs`）**：不依赖进程 `stdin`/`stdout`，兼容管道输入与重定向输出（如 `echo "hello" | konyac-tui > out.txt`）；无任何外部 TUI 子进程接力。Linux 端使用 `poll(2)` 等待 `/dev/tty` 与唤醒管道，macOS 端使用 `select(2)` 以规避 XNU `poll(2)` 对 `/dev/tty` 返回 `POLLNVAL` 的问题。
 
 ---
 

@@ -8,6 +8,7 @@ use ratatui::Terminal;
 use ratatui::backend::{Backend, ClearType, CrosstermBackend, WindowSize};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Size};
+#[cfg(not(target_os = "macos"))]
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{Mode, OFlags, fcntl_getfl, fcntl_setfl, open as rustix_open};
 use rustix::io::{Errno, FdFlags, fcntl_setfd, read as rustix_read, write as rustix_write};
@@ -15,6 +16,8 @@ use rustix::pipe::pipe;
 use rustix::termios::{OptionalActions, Termios, tcgetattr, tcgetwinsize, tcsetattr};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
+#[cfg(target_os = "macos")]
+use std::os::fd::AsRawFd;
 use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -1075,6 +1078,88 @@ fn create_wakeup_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     Ok((rd, wr))
 }
 
+#[cfg(not(target_os = "macos"))]
+fn wait_for_tty_or_wake(
+    tty_fd: &OwnedFd,
+    wake_rx: &OwnedFd,
+    timeout: Option<Duration>,
+) -> io::Result<(bool, bool)> {
+    let ts = timeout.map(|dur| Timespec {
+        tv_sec: dur.as_secs() as i64,
+        tv_nsec: dur.subsec_nanos() as i64,
+    });
+    let mut fds = [
+        PollFd::new(tty_fd, PollFlags::IN),
+        PollFd::new(wake_rx, PollFlags::IN),
+    ];
+    poll(&mut fds, ts.as_ref()).map_err(io::Error::from)?;
+    let tty_revents = fds[0].revents();
+    let tty_ready = tty_revents.contains(PollFlags::IN)
+        || tty_revents.contains(PollFlags::HUP)
+        || tty_revents.contains(PollFlags::ERR);
+    let wake_ready = !fds[1].revents().is_empty();
+    Ok((tty_ready, wake_ready))
+}
+
+#[cfg(target_os = "macos")]
+fn wait_for_tty_or_wake(
+    tty_fd: &OwnedFd,
+    wake_rx: &OwnedFd,
+    timeout: Option<Duration>,
+) -> io::Result<(bool, bool)> {
+    // macOS XNU poll(2) returns POLLNVAL on /dev/tty; select(2) supports TTY devices cleanly.
+    let tty_raw = tty_fd.as_raw_fd();
+    let wake_raw = wake_rx.as_raw_fd();
+    let fd_limit = libc::FD_SETSIZE as libc::c_int;
+    if tty_raw < 0 || wake_raw < 0 || tty_raw >= fd_limit || wake_raw >= fd_limit {
+        return Err(io::Error::from_raw_os_error(libc::EBADF));
+    }
+
+    let mut readfds: libc::fd_set = unsafe { std::mem::zeroed() };
+    let mut exceptfds: libc::fd_set = unsafe { std::mem::zeroed() };
+    unsafe {
+        libc::FD_ZERO(&mut readfds);
+        libc::FD_ZERO(&mut exceptfds);
+        libc::FD_SET(tty_raw, &mut readfds);
+        libc::FD_SET(wake_raw, &mut readfds);
+        libc::FD_SET(tty_raw, &mut exceptfds);
+        libc::FD_SET(wake_raw, &mut exceptfds);
+    }
+
+    let mut tv = timeout.map(|dur| {
+        let secs = dur.as_secs() as libc::time_t;
+        let mut usecs = dur.subsec_micros() as libc::suseconds_t;
+        if !dur.is_zero() && secs == 0 && usecs == 0 {
+            usecs = 1;
+        }
+        libc::timeval {
+            tv_sec: secs,
+            tv_usec: usecs,
+        }
+    });
+    let tv_ptr = tv
+        .as_mut()
+        .map_or(std::ptr::null_mut(), |v| v as *mut libc::timeval);
+    let nfds = tty_raw.max(wake_raw) + 1;
+    let rc = unsafe {
+        libc::select(
+            nfds,
+            &mut readfds,
+            std::ptr::null_mut(),
+            &mut exceptfds,
+            tv_ptr,
+        )
+    };
+    if rc < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let tty_ready =
+        unsafe { libc::FD_ISSET(tty_raw, &readfds) || libc::FD_ISSET(tty_raw, &exceptfds) };
+    let wake_ready =
+        unsafe { libc::FD_ISSET(wake_raw, &readfds) || libc::FD_ISSET(wake_raw, &exceptfds) };
+    Ok((tty_ready, wake_ready))
+}
+
 /// Level-triggered `/dev/tty` reader with wakeup pipe so shutdown is immediate and
 /// completely avoids crossterm's edge-triggered epoll SIGWINCH/TTY race.
 pub struct TtyEventReader {
@@ -1130,34 +1215,24 @@ impl TtyEventReader {
                     }
                 }
 
-                let timeout = parser.next_timeout(Instant::now()).map(|dur| Timespec {
-                    tv_sec: dur.as_secs() as i64,
-                    tv_nsec: dur.subsec_nanos() as i64,
-                });
-
-                let mut fds = [
-                    PollFd::new(&tty_fd, PollFlags::IN),
-                    PollFd::new(&wake_rx, PollFlags::IN),
-                ];
-
-                match poll(&mut fds, timeout.as_ref()) {
-                    Ok(_) => {}
-                    Err(Errno::INTR) => continue,
+                let (tty_ready, wake_ready) = match wait_for_tty_or_wake(
+                    &tty_fd,
+                    &wake_rx,
+                    parser.next_timeout(Instant::now()),
+                ) {
+                    Ok(res) => res,
+                    Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
                     Err(err) => {
-                        let _ = tx.send(Err(io::Error::from(err)));
+                        let _ = tx.send(Err(err));
                         break;
                     }
-                }
+                };
 
-                if stop_flag.load(Ordering::Acquire) || !fds[1].revents().is_empty() {
+                if stop_flag.load(Ordering::Acquire) || wake_ready {
                     break;
                 }
 
-                let tty_revents = fds[0].revents();
-                if tty_revents.contains(PollFlags::IN)
-                    || tty_revents.contains(PollFlags::HUP)
-                    || tty_revents.contains(PollFlags::ERR)
-                {
+                if tty_ready {
                     loop {
                         if stop_flag.load(Ordering::Acquire) {
                             return;

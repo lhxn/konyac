@@ -2,8 +2,8 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-[![CI](https://github.com/lhxn/Konyac/actions/workflows/ci.yml/badge.svg)](https://github.com/lhxn/Konyac/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/lhxn/Konyac)](https://github.com/lhxn/Konyac/releases/latest)
+[![CI](https://github.com/lhxn/konyac/actions/workflows/ci.yml/badge.svg)](https://github.com/lhxn/konyac/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/lhxn/konyac)](https://github.com/lhxn/konyac/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey)
 
@@ -63,14 +63,14 @@ brew services start konyac
 ### Arch Linux (AUR)
 
 ```bash
-git clone https://github.com/lhxn/Konyac.git
-cd Konyac/packaging/aur && makepkg -si
+git clone https://github.com/lhxn/konyac.git
+cd konyac/packaging/aur && makepkg -si
 systemctl --user enable --now konyac konyac-vocabd
 ```
 
 ### Prebuilt Binaries
 
-Download prebuilt archives (`konyac`, `konyac-tui`, `konyac-vocabd`, `konyac-vocab`) from [Releases](https://github.com/lhxn/Konyac/releases/latest).
+Download prebuilt archives (`konyac`, `konyac-tui`, `konyac-vocabd`, `konyac-vocab`) from [Releases](https://github.com/lhxn/konyac/releases/latest).
 
 ### Build from Source (Cargo Workspace)
 

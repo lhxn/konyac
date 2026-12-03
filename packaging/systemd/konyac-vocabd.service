@@ -1,6 +1,6 @@
 [Unit]
 Description=konyac-vocabd local vocabulary SQLite/FSRS UDS daemon
-Documentation=https://github.com/lhxn/Konyac
+Documentation=https://github.com/lhxn/konyac
 After=default.target
 
 [Service]

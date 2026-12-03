@@ -1,6 +1,6 @@
 [Unit]
 Description=konyac AI Translation Daemon
-Documentation=https://github.com/lhxn/Konyac
+Documentation=https://github.com/lhxn/konyac
 After=network.target
 
 [Service]

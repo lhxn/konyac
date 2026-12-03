@@ -1,6 +1,6 @@
 [package]
 name = "konyac-tui"
-version = "0.1.0"
+version.workspace = true
 description = "Terminal interface for translation, vocabulary capture, and spaced repetition"
 edition.workspace = true
 license.workspace = true

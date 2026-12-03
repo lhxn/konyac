@@ -1,6 +1,6 @@
 [package]
 name = "konyac-vocab"
-version = "0.1.0"
+version.workspace = true
 description = "Command-line vocabulary export and statistics for Konyac"
 edition.workspace = true
 license.workspace = true

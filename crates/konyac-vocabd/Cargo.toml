@@ -1,6 +1,6 @@
 [package]
 name = "konyac-vocabd"
-version = "0.1.0"
+version.workspace = true
 description = "Offline SQLite vocabulary daemon for Konyac"
 edition.workspace = true
 license.workspace = true
