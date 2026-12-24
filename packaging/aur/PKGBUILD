@@ -1,6 +1,6 @@
 # Maintainer: lockhain <lh330250925@outlook.com>
 pkgname=konyac-bin
-pkgver=0.1.1
+pkgver=0.2.0
 pkgrel=1
 pkgdesc='AI translation gateway, unified terminal UI, and offline FSRS-5 vocabulary suite'
 arch=('x86_64' 'aarch64')
@@ -12,8 +12,8 @@ options=('!debug' '!strip')
 
 source_x86_64=("konyac-v${pkgver}-x86_64-unknown-linux-musl.tar.gz::${url}/releases/download/v${pkgver}/konyac-v${pkgver}-x86_64-unknown-linux-musl.tar.gz")
 source_aarch64=("konyac-v${pkgver}-aarch64-unknown-linux-musl.tar.gz::${url}/releases/download/v${pkgver}/konyac-v${pkgver}-aarch64-unknown-linux-musl.tar.gz")
-sha256sums_x86_64=('7c84954b6fef5122a71846405207c748c141de55aa9039b91e2335529945ba3a')
-sha256sums_aarch64=('9252d78cb90f32a68d3d736456c92865547e08b98a6fa1b7b996565e6de1233d')
+sha256sums_x86_64=('b6e3fdd6b1c6dbf92b3afd29521ab76d8000555b7650dcb081fecd3fa4d50108')
+sha256sums_aarch64=('b08b1262ce9955167cd0bdc0e9228098328bf4c2b5b6d70a89a1949f307af062')
 
 package() {
   local arch_target
