@@ -1,3 +1,5 @@
+mod popup;
+mod sessions;
 use crossterm::event::Event;
 use futures_util::{StreamExt, stream};
 use konyac_tui::app::{
@@ -25,6 +27,7 @@ use konyac_tui::tty_handoff::{
 use konyac_tui::ui;
 use konyac_tui::ui::state::{HitMap, UiState};
 use ratatui::backend::Backend;
+use sessions::{Session, Sessions};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -205,6 +208,16 @@ async fn main() {
 
 async fn run() -> Result<(), String> {
     let (cli, socket_override) = Cli::parse_with_socket_override();
+    if let Some(path) = &cli.send_selection {
+        let capture = capture_initial_input(&cli)?;
+        return popup::send(
+            path,
+            &capture.text,
+            cli.context.as_deref().unwrap_or_default(),
+        )
+        .await
+        .map_err(|e| format!("Cannot send selection: {e}"));
+    }
     let config = TuiConfig::load(cli.tui_config.as_deref())?;
 
     let konyac = Arc::new(KonyacClient::from_options(
@@ -253,33 +266,45 @@ async fn run_event_loop(
 ) -> Result<(), String> {
     let history_path = default_history_path().ok();
     let max_history = config.history_max_entries;
-    let mut app = App::new(cli, config, capture);
+    let mut sessions = Sessions::new(App::new(cli, config, capture));
+    let (selection_tx, mut selection_rx) = mpsc::channel(1);
+    let listener = if let Some(path) = &cli.listen {
+        Some(
+            popup::listen(path, selection_tx)
+                .await
+                .map_err(|e| format!("Cannot start popup socket: {e}"))?,
+        )
+    } else {
+        None
+    };
     let mut ui_state = UiState::default();
-    let (tx, mut rx) = mpsc::unbounded_channel::<AppEvent>();
+    let (history_events, mut history_rx) = mpsc::unbounded_channel();
     let (history_tx, history_worker) = if let Some(path) = history_path {
         let (htx, hrx) = mpsc::unbounded_channel::<HistoryCommand>();
-        let ev_tx = tx.clone();
-        let worker =
-            tokio::task::spawn_blocking(move || run_history_worker(path, max_history, hrx, ev_tx));
+        let worker = tokio::task::spawn_blocking(move || {
+            run_history_worker(path, max_history, hrx, history_events)
+        });
         (Some(htx), Some(worker))
     } else {
         (None, None)
     };
-    let mut active_jobs = ActiveJobs::default();
-    let card_semaphore = Arc::new(Semaphore::new(app.config.vocab_card_concurrency));
-
-    spawn_metadata_refresh(app.meta_gen, &tx, &konyac, &vocabd);
-
-    let init_actions = app.start_initial_translation_if_needed();
-    dispatch_actions(
-        init_actions,
-        &tx,
-        &konyac,
-        &vocabd,
-        &card_semaphore,
-        history_tx.as_ref(),
-        &mut active_jobs,
-    );
+    let card_semaphore = Arc::new(Semaphore::new(
+        sessions.current().app.config.vocab_card_concurrency,
+    ));
+    let start = |session: &mut Session| {
+        spawn_metadata_refresh(session.app.meta_gen, &session.tx, &konyac, &vocabd);
+        let actions = session.app.start_initial_translation_if_needed();
+        dispatch_actions(
+            actions,
+            &session.tx,
+            &konyac,
+            &vocabd,
+            &card_semaphore,
+            history_tx.as_ref(),
+            &mut session.jobs,
+        );
+    };
+    start(sessions.current());
 
     let (term_tx, mut term_rx) = mpsc::unbounded_channel();
     let mut tty_reader = TtyEventReader::spawn(term_tx.clone());
@@ -293,24 +318,28 @@ async fn run_event_loop(
     let result = 'running: loop {
         let now = Instant::now();
         if redraw.due(now) {
-            if let Err(error) = terminal.draw(|frame| ui::render(frame, &app, &mut ui_state)) {
+            sessions.sync_tabs(&mut ui_state);
+            let app = &mut sessions.current().app;
+            if let Err(error) = terminal.draw(|frame| ui::render(frame, app, &mut ui_state)) {
                 break Err(format!("Terminal draw failed: {error}"));
             }
             app.sync_ui_metrics(&ui_state.metrics);
             redraw.drawn(now);
         }
 
+        let app = &mut sessions.current().app;
         let toast_deadline = app
             .toast
             .as_ref()
             .and_then(|toast| toast.expires_at)
             .map(Instant::from_std);
-        if app.has_active_spinner() {
+        if app.has_active_spinner() || ui_state.session_tabs.iter().any(|tab| tab.busy()) {
             spinner_deadline.get_or_insert_with(|| now + Duration::from_millis(100));
         } else {
             spinner_deadline = None;
         }
 
+        let search_deadline = app.vocab.search_deadline.map(Instant::from_std);
         tokio::select! {
             _ = sigint.recv() => {
                 // Raw-mode Ctrl+C is delivered through the TTY reader.
@@ -321,16 +350,42 @@ async fn run_event_loop(
             }
             _ = wait_for_deadline(redraw.deadline) => {}
             _ = wait_for_deadline(toast_deadline) => {
-                app.clear_expired_toast(std::time::Instant::now());
+                sessions.current().app.clear_expired_toast(std::time::Instant::now());
                 redraw.mark(Instant::now(), false);
             }
-            _ = wait_for_deadline(app.vocab.search_deadline.map(Instant::from_std)) => {
-                dispatch_actions(app.run_vocab_search(), &tx, &konyac, &vocabd, &card_semaphore, history_tx.as_ref(), &mut active_jobs);
+            _ = wait_for_deadline(search_deadline) => {
+                let session = sessions.current();
+                dispatch_actions(
+                    session.app.run_vocab_search(), &session.tx, &konyac, &vocabd,
+                    &card_semaphore, history_tx.as_ref(), &mut session.jobs,
+                );
                 redraw.mark(Instant::now(), false);
             }
             _ = wait_for_deadline(spinner_deadline) => {
                 spinner_deadline = None;
+                let app = &mut sessions.current().app;
                 app.spinner_tick = app.spinner_tick.wrapping_add(1);
+                redraw.mark(Instant::now(), false);
+            }
+            Some(selection) = selection_rx.recv() => {
+                if selection.admitted.is_closed() {
+                    continue;
+                }
+                let accepted = sessions.open(cli, selection.text, selection.context);
+                if accepted {
+                    ui_state = UiState::default();
+                    start(sessions.current());
+                    redraw.mark(Instant::now(), false);
+                }
+                let _ = selection.admitted.send(accepted);
+            }
+            Some(event) = history_rx.recv() => {
+                let session = sessions.current();
+                let actions = session.app.handle_app_event(event);
+                dispatch_actions(
+                    actions, &session.tx, &konyac, &vocabd, &card_semaphore,
+                    history_tx.as_ref(), &mut session.jobs,
+                );
                 redraw.mark(Instant::now(), false);
             }
             maybe_ev = term_rx.recv() => {
@@ -338,16 +393,24 @@ async fn run_event_loop(
                 let mut current = Some(first);
                 for count in 1..=64 {
                     let Some(ev) = current else { break; };
-                    let actions = match tty_item_actions(ev, &mut app, &ui_state.hit_map) {
+                    if ev.as_ref().is_ok_and(|item| sessions.switch_input(item, &ui_state.hit_map)) {
+                        ui_state = UiState::default();
+                        break;
+                    }
+                    let session = sessions.current();
+                    let actions = match tty_item_actions(ev, &mut session.app, &ui_state.hit_map) {
                         Ok(actions) => actions,
                         Err(error) => break 'running Err(error),
                     };
-                    match handle_loop_actions(
-                        actions, &mut app, terminal, &tx, &konyac, &vocabd,
-                        &card_semaphore, history_tx.as_ref(), &mut active_jobs,
+                    if let LoopControl::Quit = handle_loop_actions(
+                        actions, &mut session.app, terminal, &session.tx, &konyac, &vocabd,
+                        &card_semaphore, history_tx.as_ref(), &mut session.jobs,
                     ) {
-                        LoopControl::Continue => {}
-                        LoopControl::Quit => break 'running Ok(()),
+                        if !sessions.close(sessions.index()) {
+                            break 'running Ok(());
+                        }
+                        ui_state = UiState::default();
+                        break;
                     }
                     if count == 64 {
                         break;
@@ -356,39 +419,43 @@ async fn run_event_loop(
                 }
                 redraw.mark(Instant::now(), false);
             }
-            Some(first) = rx.recv() => {
-                let mut current = Some(first);
-                let mut remaining = 63;
-                while let Some(mut event) = current.take() {
+            (index, first) = sessions.next_event() => {
+                // Route responses to their owner without stealing keyboard focus.
+                let focused = sessions.index();
+                sessions.activate(index);
+                let session = sessions.current();
+                let mut close = false;
+                for event in session.batch(first) {
+                    cleanup_finished_job(&event, &mut session.jobs);
                     let chunk = stream_chunk(&event);
-                    while chunk && remaining > 0 {
-                        let Ok(next) = rx.try_recv() else { break };
-                        remaining -= 1;
-                        current = merge_stream_chunk(&mut event, next);
-                        if current.is_some() {
-                            break;
-                        }
+                    let actions = session.app.handle_app_event(event);
+                    if focused == index || !chunk {
+                        redraw.mark(Instant::now(), chunk);
                     }
-                    cleanup_finished_job(&event, &mut active_jobs);
-                    let actions = app.handle_app_event(event);
-                    redraw.mark(Instant::now(), chunk);
-                    match handle_loop_actions(
-                        actions, &mut app, terminal, &tx, &konyac, &vocabd,
-                        &card_semaphore, history_tx.as_ref(), &mut active_jobs,
+                    if let LoopControl::Quit = handle_loop_actions(
+                        actions, &mut session.app, terminal, &session.tx, &konyac, &vocabd,
+                        &card_semaphore, history_tx.as_ref(), &mut session.jobs,
                     ) {
-                        LoopControl::Continue => {}
-                        LoopControl::Quit => break 'running Ok(()),
+                        close = true;
+                        break;
                     }
-                    if current.is_none() && remaining > 0 {
-                        current = rx.try_recv().ok();
-                        remaining -= 1;
+                }
+                sessions.activate(focused);
+                if close {
+                    if !sessions.close(index) {
+                        break 'running Ok(());
                     }
+                    ui_state = UiState::default();
+                    redraw.mark(Instant::now(), false);
                 }
             }
         }
     };
-
-    active_jobs.cancel_all();
+    if let Some(listener) = listener {
+        listener.abort();
+        let _ = listener.await;
+    }
+    drop(sessions);
     tty_reader.stop_and_join().await;
     drop(history_tx);
     if let Some(worker) = history_worker {

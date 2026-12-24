@@ -174,16 +174,25 @@ pub struct TipPreviewEditState {
 }
 
 impl TipPreviewEditState {
-    pub fn from_tip(tip: &ExtractTipOutput) -> Self {
+    pub fn from_parts(kind: TipKind, title: String, content: String, field: TipEditField) -> Self {
         Self {
-            kind: tip.kind.clone(),
-            title: tip.title.clone(),
-            title_cursor: tip.title.graphemes(true).count(),
-            content: tip.content.clone(),
-            content_cursor: tip.content.graphemes(true).count(),
+            kind,
+            title_cursor: title.graphemes(true).count(),
+            title,
+            content_cursor: content.graphemes(true).count(),
+            content,
             preferred_col: None,
-            field: TipEditField::Content,
+            field,
         }
+    }
+
+    pub fn from_tip(tip: &ExtractTipOutput) -> Self {
+        Self::from_parts(
+            tip.kind.clone(),
+            tip.title.clone(),
+            tip.content.clone(),
+            TipEditField::Content,
+        )
     }
 }
 
@@ -406,6 +415,13 @@ impl PendingHistoryOp {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum HistoryFocus {
+    #[default]
+    List,
+    Preview,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct HistoryOverlayState {
     pub cursor: usize,
@@ -417,6 +433,7 @@ pub struct HistoryOverlayState {
     pub clear_armed_at: Option<Instant>,
     pub preview_scroll: u16,
     pub preview_max_scroll: u16,
+    pub narrow_focus: HistoryFocus,
     pub filter_cache: Option<HistoryFilterCache>,
 }
 

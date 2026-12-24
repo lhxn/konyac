@@ -400,6 +400,20 @@ impl App {
             self.overlay = Some(Overlay::History(hist));
             return Vec::new();
         }
+        if !self.history_wide
+            && !is_repeat
+            && matches!(
+                (spec.code, spec.modifiers),
+                (KeyCode::Tab, KeyModifiers::NONE | KeyModifiers::SHIFT)
+            )
+        {
+            hist.narrow_focus = match hist.narrow_focus {
+                HistoryFocus::List => HistoryFocus::Preview,
+                HistoryFocus::Preview => HistoryFocus::List,
+            };
+            self.overlay = Some(Overlay::History(hist));
+            return Vec::new();
+        }
         if spec == self.config.keybindings.translate_normal.scroll_down
             || spec == KeySpec::char('j')
             || spec == KeySpec::new(KeyCode::Down, KeyModifiers::NONE)
@@ -563,6 +577,7 @@ impl App {
         self.set_mode(Mode::Normal);
         self.source_text = entry.source_text.clone();
         self.source_cursor = self.source_text.graphemes(true).count();
+        self.source_scroll = 0;
         self.source_gen += 1;
         self.editor_source_cache = None;
         self.translated_source = entry.source_text.clone();

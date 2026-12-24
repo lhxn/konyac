@@ -65,6 +65,7 @@ pub struct FollowupRenderCache {
 #[derive(Debug, Clone)]
 pub struct LayoutMetrics {
     pub input_inner_width: u16,
+    pub source_max_scroll: u16,
     pub output_max_scroll: u16,
     pub output_viewport_height: u16,
     pub help_max_scroll: u16,
@@ -76,6 +77,7 @@ pub struct LayoutMetrics {
     pub workbench_detail_max_scroll: u16,
     pub workbench_list_scroll: u16,
     pub workbench_wide: bool,
+    pub history_wide: bool,
     pub history_preview_viewport_height: u16,
     pub history_preview_max_scroll: u16,
     pub history_list_scroll: u16,
@@ -93,6 +95,7 @@ impl Default for LayoutMetrics {
     fn default() -> Self {
         Self {
             input_inner_width: 80,
+            source_max_scroll: 0,
             output_max_scroll: 0,
             output_viewport_height: 16,
             help_max_scroll: 0,
@@ -104,6 +107,7 @@ impl Default for LayoutMetrics {
             workbench_detail_max_scroll: 0,
             workbench_list_scroll: 0,
             workbench_wide: false,
+            history_wide: false,
             history_preview_viewport_height: 16,
             history_preview_max_scroll: 0,
             history_list_scroll: 0,
@@ -147,36 +151,58 @@ pub fn contains(rect: Rect, col: u16, row: u16) -> bool {
         && row < rect.y.saturating_add(rect.height)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReviewClickAction {
+    Reveal,
+    Master,
+    Suspend,
+    Retry,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct HitMap {
+    pub session_tabs: Vec<(Rect, usize)>,
     pub tabs: Vec<(Rect, crate::app::View)>,
     pub followup_back: Option<Rect>,
     pub translate_source: Option<Rect>,
     pub translate_output: Option<Rect>,
+    pub translate_workbench_strip: Option<Rect>,
     pub followup_turns: Option<Rect>,
+    pub followup_turns_body: Option<Rect>,
+    pub followup_scroll: u16,
     pub followup_input: Option<Rect>,
     pub wordbook_search: Option<Rect>,
     pub wordbook_list: Option<ListHitArea>,
     pub wordbook_detail: Option<Rect>,
     pub review_card: Option<Rect>,
     pub review_ratings: Vec<(Rect, u8)>,
+    pub review_actions: Vec<(Rect, ReviewClickAction)>,
+    pub overlay_rect: Option<Rect>,
+    pub overlay_input: Option<Rect>,
     pub overlay_list: Option<ListHitArea>,
     pub overlay_scroll: Option<Rect>,
 }
 
 impl HitMap {
     pub fn clear(&mut self) {
+        self.session_tabs.clear();
         self.tabs.clear();
         self.followup_back = None;
         self.translate_source = None;
         self.translate_output = None;
+        self.translate_workbench_strip = None;
         self.followup_turns = None;
+        self.followup_turns_body = None;
+        self.followup_scroll = 0;
         self.followup_input = None;
         self.wordbook_search = None;
         self.wordbook_list = None;
         self.wordbook_detail = None;
         self.review_card = None;
         self.review_ratings.clear();
+        self.review_actions.clear();
+        self.overlay_rect = None;
+        self.overlay_input = None;
         self.overlay_list = None;
         self.overlay_scroll = None;
     }
@@ -184,6 +210,7 @@ impl HitMap {
 
 #[derive(Debug, Default)]
 pub struct UiState {
+    pub session_tabs: Vec<super::widgets::session_tabs::SessionTab>,
     pub translation_md_cache: IncrementalMarkdownCache,
     pub translation_md_key: Option<(u64, ThemeKey)>,
     pub source_editor_cache: Option<EditorLayoutCache>,

@@ -1216,11 +1216,11 @@ def run_case(flag=None):
                 expect(b"FSRS Review")
                 expect(b"Reveal")
                 os.write(master, b" ")
-                expect(b"[3]")
+                expect(b"3")
                 expect(b"Good")
                 expect(b"(2d)")
                 os.write(master, b"3")
-                expect(b"[Enter/R]")
+                expect(b"Enter/R")
                 os.write(master, b"\r")
                 expect(b"reviews")
                 # Esc never switches primary tabs out of Review; Tab cycles Review -> Translate.

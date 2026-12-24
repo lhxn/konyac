@@ -19,7 +19,7 @@ use crate::config::IconMode;
 use crate::schemas::EntryKind;
 use icons::IconSet;
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::Paragraph;
@@ -35,30 +35,30 @@ pub fn render(frame: &mut Frame, app: &App, ui: &mut UiState) {
     ui.hit_map.clear();
 
     let show_parent_toast = app.overlay.is_none() && app.active_toast().is_some();
-    let constraints = [
-        Constraint::Length(1),
-        Constraint::Min(4),
-        Constraint::Length(1),
-    ];
+    let line = Constraint::Length(1);
+    let content = Constraint::Min(4);
+    let (page, status, footer) = if app.popup_mode {
+        let [page, status, footer] = Layout::vertical([content, line, line]).areas(area);
+        (page, status, footer)
+    } else {
+        let [status, page, footer] = Layout::vertical([line, content, line]).areas(area);
+        (page, status, footer)
+    };
 
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints(constraints)
-        .split(area);
-
-    render_topbar(frame, chunks[0], app, ui, &theme);
+    let body = widgets::session_tabs::render(frame, page, app, ui, &theme);
+    render_status_bar(frame, status, app, ui, &theme);
 
     match app.view {
-        View::Translate => translate::render_translate(frame, chunks[1], app, ui, &theme),
-        View::Followup => followup::render_followup(frame, chunks[1], app, ui, &theme),
-        View::Wordbook => wordbook::render(frame, chunks[1], app, ui, &theme),
-        View::Review => review::render(frame, chunks[1], app, ui, &theme),
+        View::Translate => translate::render_translate(frame, body, app, ui, &theme),
+        View::Followup => followup::render_followup(frame, body, app, ui, &theme),
+        View::Wordbook => wordbook::render(frame, body, app, ui, &theme),
+        View::Review => review::render(frame, body, app, ui, &theme),
     }
 
     if show_parent_toast {
-        render_toast_bar(frame, chunks[2], app, &theme);
+        render_toast_bar(frame, footer, app, &theme);
     } else {
-        render_footer(frame, chunks[2], app, &theme);
+        render_footer(frame, footer, app, &theme);
     }
 
     overlays::render_overlay(frame, area, app, ui, &theme);
@@ -119,24 +119,42 @@ pub fn truncate_to_width(s: &str, max_w: usize) -> String {
     out
 }
 
-fn render_topbar(frame: &mut Frame, area: Rect, app: &App, ui: &mut UiState, theme: &Theme) {
+fn render_status_bar(frame: &mut Frame, area: Rect, app: &App, ui: &mut UiState, theme: &Theme) {
     let icons = icons_for(app);
-    let mode_pill = match app.mode {
-        Mode::Insert => Span::styled(
-            format!(" {}INSERT ", icons.insert),
-            Style::default()
-                .fg(theme.pill_fg)
-                .bg(theme.insert_bg)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Mode::Normal => Span::styled(
-            " NORMAL ",
-            Style::default()
-                .fg(theme.pill_fg)
-                .bg(theme.accent)
-                .add_modifier(Modifier::BOLD),
-        ),
-    };
+    let mode_spans: Vec<Span<'static>> =
+        if app.view == View::Wordbook && app.vocab.search_focused && app.overlay.is_none() {
+            vec![Span::styled(
+                format!(" {}SEARCH ", icons.search),
+                Style::default()
+                    .fg(theme.pill_fg)
+                    .bg(theme.insert_bg)
+                    .add_modifier(Modifier::BOLD),
+            )]
+        } else {
+            match app.mode {
+                Mode::Insert => vec![Span::styled(
+                    format!(" {}INSERT ", icons.insert),
+                    Style::default()
+                        .fg(theme.pill_fg)
+                        .bg(theme.insert_bg)
+                        .add_modifier(Modifier::BOLD),
+                )],
+                Mode::Normal => vec![
+                    Span::styled(
+                        format!(" {} ", icons.online),
+                        Style::default().fg(theme.accent).bg(theme.topbar_bg),
+                    ),
+                    Span::styled(
+                        "NORMAL",
+                        Style::default()
+                            .fg(theme.text_secondary)
+                            .bg(theme.topbar_bg)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                ],
+            }
+        };
+    let mode_w: usize = mode_spans.iter().map(Span::width).sum();
 
     let review_due = if app.vocabd_online {
         if app.vocab.visited
@@ -261,7 +279,7 @@ fn render_topbar(frame: &mut Frame, area: Rect, app: &App, ui: &mut UiState, the
             is_model: false,
             spans: vec![Span::styled(
                 format!("{} {target}", icons.arrow),
-                Style::default().fg(theme.text),
+                Style::default().fg(theme.text_secondary),
             )],
         });
 
@@ -272,7 +290,7 @@ fn render_topbar(frame: &mut Frame, area: Rect, app: &App, ui: &mut UiState, the
                 is_model: false,
                 spans: vec![Span::styled(
                     format!("{}{}", icons.history, app.history.len()),
-                    Style::default().fg(theme.topbar_muted),
+                    Style::default().fg(theme.text_muted),
                 )],
             });
         }
@@ -292,7 +310,7 @@ fn render_topbar(frame: &mut Frame, area: Rect, app: &App, ui: &mut UiState, the
             is_model: true,
             spans: vec![Span::styled(
                 mdl_badge,
-                Style::default().fg(theme.topbar_muted),
+                Style::default().fg(theme.text_muted),
             )],
         });
 
@@ -361,27 +379,31 @@ fn render_topbar(frame: &mut Frame, area: Rect, app: &App, ui: &mut UiState, the
             label: review_label.as_str(),
         },
     ];
-    let full_tabs_w: usize = 1
-        + icons.cap_left.width()
+    let active_frame_w = if icons.mode == IconMode::Ascii {
+        2
+    } else {
+        widgets::tabs::bar_glyph(icons).width()
+    };
+    let full_tabs_w: usize = active_frame_w
         + tabs
             .iter()
             .map(|t| format!(" {}{} ", t.icon, t.label).width())
             .sum::<usize>()
-        + tabs.len().saturating_sub(1) * icons.sep.width()
-        + icons.cap_right.width();
+        + tabs.len().saturating_sub(1);
     let pref_reserve = if preferred_right_w > 0 {
         2 + preferred_right_w
     } else {
         0
     };
+    let mode_gap = if avail >= 40 { "  " } else { " " };
     let show_full_tabs = app.view != View::Followup
         && !(app.popup_mode && app.view == View::Translate)
         && avail >= 64
-        && mode_pill.width() + full_tabs_w + pref_reserve <= avail;
+        && mode_w + mode_gap.len() + full_tabs_w + pref_reserve <= avail;
 
-    let mode_w = mode_pill.width();
-    let mut left_spans = vec![mode_pill, Span::raw(" ")];
-    let cap_offset = mode_w + 1;
+    let mut left_spans = mode_spans;
+    left_spans.push(Span::raw(mode_gap));
+    let cap_offset = mode_w + mode_gap.len();
     if app.view == View::Followup {
         let origin = match app.followup_origin {
             FollowupOrigin::Translate => "Translate",
@@ -406,13 +428,27 @@ fn render_topbar(frame: &mut Frame, area: Rect, app: &App, ui: &mut UiState, the
                 Some(Rect::new(area.x + start_x as u16, area.y, clamped_w, 1));
         }
     } else if app.popup_mode && app.view == View::Translate {
-        let (cap_spans, _, _, _) = build_single_capsule(
-            format!(" {}Translate[Pop] ", icons.translation),
-            theme,
-            icons,
-            cap_offset,
-        );
-        left_spans.extend(cap_spans);
+        if let Some(index) = ui.session_tabs.iter().position(|tab| tab.active) {
+            let label = if ui.hit_map.session_tabs.is_empty() {
+                format!(
+                    "{}{}/{}",
+                    icons.translation,
+                    index + 1,
+                    ui.session_tabs.len()
+                )
+            } else {
+                format!("{}Translate", icons.translation)
+            };
+            left_spans.push(Span::styled(label, Style::default().fg(theme.text_muted)));
+        } else {
+            let (cap_spans, _, _, _) = build_single_capsule(
+                format!(" {}Translate[Pop] ", icons.translation),
+                theme,
+                icons,
+                cap_offset,
+            );
+            left_spans.extend(cap_spans);
+        }
     } else if show_full_tabs {
         let out = build_tab_capsule(&tabs, app.view, theme, icons, cap_offset);
         left_spans.extend(out.spans);
@@ -468,7 +504,7 @@ fn render_topbar(frame: &mut Frame, area: Rect, app: &App, ui: &mut UiState, the
     let mut right_spans: Vec<Span<'static>> = Vec::new();
     for (idx, item) in chosen.into_iter().enumerate() {
         if idx > 0 {
-            right_spans.push(Span::styled(" · ", Style::default().fg(theme.topbar_muted)));
+            right_spans.push(Span::styled(" · ", Style::default().fg(theme.text_dim)));
         }
         right_spans.extend(item.spans);
     }

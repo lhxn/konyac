@@ -905,13 +905,13 @@ impl KeybindingsConfig {
     }
 }
 
-/// Packs `(key, label)` footer keycap chips (`[key] Label`) by Unicode display width without
+/// Packs `(key, label)` footer keycap hints (`key Label`) by Unicode display width without
 /// clipping mid-word. Always reserves room for the final priority item when present.
 pub fn pack_footer_keycaps(
     hints: &[(String, &'static str)],
     max_width: usize,
 ) -> Vec<(String, &'static str)> {
-    let item_width = |key: &str, label: &str| key.width() + 3 + label.width();
+    let item_width = |key: &str, label: &str| key.width() + 1 + label.width();
     let sep_w = 2;
     if hints.is_empty() || max_width == 0 {
         return Vec::new();
@@ -1179,7 +1179,7 @@ mod tests {
         let total_w: usize = packed
             .iter()
             .enumerate()
-            .map(|(i, (k, l))| k.width() + 3 + l.width() + if i > 0 { 2 } else { 0 })
+            .map(|(i, (k, l))| k.width() + 1 + l.width() + if i > 0 { 2 } else { 0 })
             .sum();
         assert!(total_w <= 42, "packed width {total_w} exceeded 42");
 

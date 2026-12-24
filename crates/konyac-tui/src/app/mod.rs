@@ -80,6 +80,8 @@ pub struct App {
     pub source_text: String,
     pub source_cursor: usize,
     pub source_gen: u64,
+    pub source_scroll: u16,
+    pub source_max_scroll: u16,
     pub preferred_cursor_col: Option<usize>,
     pub input_inner_width: u16,
     pub help_viewport_height: u16,
@@ -88,6 +90,7 @@ pub struct App {
     pub tip_edit_content_width: u16,
     pub workbench_detail_viewport_height: u16,
     pub history_preview_viewport_height: u16,
+    pub history_wide: bool,
     pub help_max_scroll: u16,
 
     pub translated_source: String,
@@ -223,6 +226,8 @@ impl App {
             source_text: capture.text,
             source_cursor,
             source_gen: 1,
+            source_scroll: 0,
+            source_max_scroll: 0,
             preferred_cursor_col: None,
             input_inner_width: 60,
             help_viewport_height: 10,
@@ -231,6 +236,7 @@ impl App {
             tip_edit_content_width: 60,
             workbench_detail_viewport_height: 8,
             history_preview_viewport_height: 8,
+            history_wide: false,
             help_max_scroll: 0,
             translated_source: String::new(),
             translated_source_gen: 0,
@@ -266,6 +272,24 @@ impl App {
             next_preview_id: 1,
             toast,
         }
+    }
+
+    /// Only the session processing an event owns the history worker's state.
+    /// Keep per-translation IDs and overlay cursors with their respective sessions.
+    pub fn swap_shared_history(&mut self, other: &mut Self) {
+        use std::mem::swap;
+        swap(&mut self.history, &mut other.history);
+        swap(
+            &mut self.acknowledged_history,
+            &mut other.acknowledged_history,
+        );
+        swap(
+            &mut self.pending_history_ops,
+            &mut other.pending_history_ops,
+        );
+        swap(&mut self.history_seq, &mut other.history_seq);
+        swap(&mut self.history_rev, &mut other.history_rev);
+        other.clamp_history_overlay_cursor();
     }
 
     pub fn effective_target_lang(&self) -> &str {
@@ -410,6 +434,8 @@ impl App {
 
     pub fn sync_ui_metrics(&mut self, metrics: &LayoutMetrics) {
         self.input_inner_width = metrics.input_inner_width;
+        self.source_max_scroll = metrics.source_max_scroll;
+        self.source_scroll = self.source_scroll.min(self.source_max_scroll);
         self.output_viewport_height = metrics.output_viewport_height;
         self.output_max_scroll = metrics.output_max_scroll;
         self.output_scroll = self.output_scroll.min(self.output_max_scroll);
@@ -420,6 +446,7 @@ impl App {
         self.tip_edit_content_width = metrics.tip_edit_content_width;
         self.workbench_detail_viewport_height = metrics.workbench_detail_viewport_height;
         self.workbench_wide = metrics.workbench_wide;
+        self.history_wide = metrics.history_wide;
         self.history_preview_viewport_height = metrics.history_preview_viewport_height;
 
         self.vocab.detail_height = metrics.vocab_detail_height;

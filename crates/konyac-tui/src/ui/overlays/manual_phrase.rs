@@ -1,6 +1,7 @@
 use crate::app::App;
 use crate::ui::hints::modal_hints_for;
 use crate::ui::icons_for;
+use crate::ui::state::UiState;
 use crate::ui::theme::Theme;
 use crate::ui::widgets::input::render_single_line_input;
 use crate::ui::widgets::modal::{render_modal_bottom, render_modal_frame};
@@ -10,9 +11,17 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-pub fn render(frame: &mut Frame, area: Rect, input: &str, cursor: usize, app: &App, theme: &Theme) {
+pub fn render(
+    frame: &mut Frame,
+    area: Rect,
+    input: &str,
+    cursor: usize,
+    app: &App,
+    ui: &mut UiState,
+    theme: &Theme,
+) {
     let icons = icons_for(app);
-    let (_popup, body, hint_area) = render_modal_frame(
+    let (popup, body, hint_area) = render_modal_frame(
         frame,
         area,
         60,
@@ -22,7 +31,9 @@ pub fn render(frame: &mut Frame, area: Rect, input: &str, cursor: usize, app: &A
         &format!(" {}Manual Phrase ", icons.add_phrase),
         theme.accent,
         icons,
+        theme,
     );
+    ui.hit_map.overlay_rect = Some(popup);
 
     let mut lines = Vec::new();
     if body.height >= 2 {

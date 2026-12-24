@@ -30,7 +30,7 @@ pub fn render_keycap_bar(
         if idx > 0 {
             spans.push(Span::styled(gap, label_style));
         }
-        spans.push(Span::styled(format!("[{key}]"), key_style));
+        spans.push(Span::styled(key, key_style));
         spans.push(Span::styled(format!(" {label}"), label_style));
     }
 

@@ -134,6 +134,18 @@ pbpaste | konyac-tui --popup --output-file "$tmp"
 rm -f "$tmp"
 ```
 
+### 4. 常驻翻译浮层
+
+在终端运行第一条命令，用另一终端或快捷键发送选区。套接字须位于当前用户拥有的私有目录（权限 `0700`）。每次发送都会新建会话，即使两次选中的文字相同。有多个会话时才显示标签栏。标签显示原文摘要，未提交的内容只显示 `Draft`。点击标签或在标签上滚动即可切换。**Ctrl+Tab** 切到下一个会话，**Ctrl+Shift+Tab** 切到上一个，**Ctrl+1–9** 跳到对应编号。翻译和追问的普通模式下，也可以按 **h/l** 左右切换或直接按 **1–9** 跳转。自定义绑定优先。Ghostty 浮窗会单独转发上述 Ctrl 组合键，其他终端需确保将按键传给 TUI。普通模式按 **q** 关闭当前会话，关闭最后一个才会退出。最多同时保留 12 个会话，满额需先关闭一个。未提交的草稿只保留在内存中。
+
+在 Hyprland 和 Ghostty 下，可把[启动脚本](packaging/omarchy/konyac-popup)安装为 `~/.local/bin/konyac-popup`。将 `konyac-popup` 绑定到窗口显隐快捷键，将 `konyac-popup --selection` 绑定到划词翻译快捷键。只有后者会读取 Wayland 主选区，并将选中文字和活动窗口标签交给配置的翻译服务。
+
+```bash
+konyac-tui --popup --listen "$XDG_RUNTIME_DIR/konyac-popup.sock"
+# 在另一终端或通过快捷键执行
+wl-paste --primary --no-newline --type text | konyac-tui --send-selection "$XDG_RUNTIME_DIR/konyac-popup.sock"
+```
+
 ## 配置说明
 
 ### `konyac`（`~/.config/konyac/config.toml`）

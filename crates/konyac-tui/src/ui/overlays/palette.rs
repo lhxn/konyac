@@ -1,15 +1,88 @@
 use crate::app::{App, COMMON_LANGS, CommandPaletteState, PaletteScreen};
+use crate::config::IconMode;
 use crate::ui::hints::modal_hints_for;
+use crate::ui::icons::IconSet;
 use crate::ui::icons_for;
 use crate::ui::state::{ListHitArea, UiState};
 use crate::ui::theme::Theme;
+use crate::ui::truncate_to_width;
+use crate::ui::widgets::empty::render_empty_state;
 use crate::ui::widgets::input::render_single_line_input;
 use crate::ui::widgets::modal::{render_modal_bottom, render_modal_frame};
+use crate::ui::widgets::tabs::bar_glyph;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+use unicode_width::UnicodeWidthStr;
+
+fn palette_row(
+    label: &str,
+    right: Option<(&str, Color)>,
+    selected: bool,
+    width: usize,
+    theme: &Theme,
+    icons: IconSet,
+) -> Line<'static> {
+    let prefix = if selected {
+        let mark = if icons.mode == IconMode::Ascii {
+            icons.caret
+        } else {
+            bar_glyph(icons)
+        };
+        format!("{mark} ")
+    } else {
+        "  ".to_string()
+    };
+    let (prefix_style, base_style) = if selected {
+        (
+            Style::default()
+                .fg(theme.accent)
+                .bg(theme.selection_bg)
+                .add_modifier(Modifier::BOLD),
+            theme.selection_style(),
+        )
+    } else {
+        (Style::default(), Style::default().fg(theme.text))
+    };
+
+    let prefix_w = prefix.width();
+    let max_right = width.saturating_sub(prefix_w + 6);
+    let right_piece = right
+        .filter(|(txt, _)| !txt.is_empty() && max_right >= 1)
+        .map(|(txt, color)| {
+            let clipped = truncate_to_width(txt, max_right.saturating_sub(1).max(1));
+            let trailing = usize::from(clipped.width() + 2 <= max_right);
+            let mut style = Style::default().fg(color);
+            if selected {
+                style = style.bg(theme.selection_bg).add_modifier(Modifier::BOLD);
+            }
+            (clipped, trailing, style)
+        });
+
+    let right_w = right_piece
+        .as_ref()
+        .map_or(0, |(txt, trail, _)| txt.width() + trail + 2);
+    let budget = width.saturating_sub(prefix_w + right_w);
+    let text = truncate_to_width(label, budget);
+    let pad = width.saturating_sub(
+        prefix_w + text.width() + right_piece.as_ref().map_or(0, |(t, tr, _)| t.width() + tr),
+    );
+
+    let mut spans = vec![
+        Span::styled(prefix, prefix_style),
+        Span::styled(text, base_style),
+        Span::styled(" ".repeat(pad), base_style),
+    ];
+    if let Some((txt, trailing, style)) = right_piece {
+        spans.push(Span::styled(txt, style));
+        if trailing > 0 {
+            spans.push(Span::styled(" ", base_style));
+        }
+    }
+    Line::from(spans)
+}
 
 pub fn render(
     frame: &mut Frame,
@@ -28,134 +101,188 @@ pub fn render(
         PaletteScreen::Thinking => format!(" {}Thinking Level ", icons.thinking),
         PaletteScreen::PendingSaves => format!(" {}Pending / Failed Saves ", icons.pending_saves),
     };
-    let (_popup, body, hint_area) =
-        render_modal_frame(frame, area, 56, 56, 36, 11, &title, theme.accent, icons);
+    let (popup, body, hint_area) = render_modal_frame(
+        frame,
+        area,
+        56,
+        56,
+        36,
+        11,
+        &title,
+        theme.accent,
+        icons,
+        theme,
+    );
+    ui.hit_map.overlay_rect = Some(popup);
 
     let hints = modal_hints_for(app, icons.spinner(app.spinner_tick));
     render_modal_bottom(frame, app, hint_area, &hints, theme);
 
-    let active_style = Style::default()
-        .fg(theme.pill_fg)
-        .bg(theme.accent)
-        .add_modifier(Modifier::BOLD);
-
+    let row_w = usize::from(body.width);
     let mut lines: Vec<Line<'static>> = Vec::new();
-    let mut clickable_rows = 0usize;
+    let clickable_rows;
+    let saved_mark = icons.saved.trim();
     match pal.screen {
         PaletteScreen::Root => {
-            let auto_state = if app.config.auto_extract { "ON" } else { "OFF" };
-            let mut items = vec![
-                "Switch Service / Model".to_string(),
-                "Select Target Language".to_string(),
-                "Set Thinking Level".to_string(),
-                format!("Vocab Level [{}]", app.config.cefr_level),
-                format!("Auto-extract Vocab [{auto_state}]"),
-                "Refresh Daemon Metadata".to_string(),
-                "Help / Keybindings".to_string(),
+            let model_short = app
+                .effective_model()
+                .map(|m| m.rsplit('/').next().unwrap_or(m));
+            let thinking = app.explicit_thinking.map_or("default", |t| t.as_str());
+            let (auto_label, auto_color) = if app.config.auto_extract {
+                ("ON", theme.success)
+            } else {
+                ("OFF", theme.text_muted)
+            };
+            let mut items: Vec<(&'static str, Option<(&str, Color)>)> = vec![
+                (
+                    "Switch Service / Model",
+                    model_short.map(|m| (m, theme.text_muted)),
+                ),
+                (
+                    "Select Target Language",
+                    Some((app.effective_target_lang(), theme.text_muted)),
+                ),
+                ("Set Thinking Level", Some((thinking, theme.text_muted))),
+                (
+                    "Vocab Level",
+                    Some((app.config.cefr_level.as_str(), theme.accent)),
+                ),
+                ("Auto-extract Vocab", Some((auto_label, auto_color))),
+                ("Refresh Daemon Metadata", None),
+                ("Help / Keybindings", None),
             ];
-            if !app.blocked_wb_saves.is_empty() {
-                items.push(format!(
-                    "Pending / Failed Saves ({})",
-                    app.blocked_wb_saves.len()
+            let pending_count =
+                (!app.blocked_wb_saves.is_empty()).then(|| app.blocked_wb_saves.len().to_string());
+            if let Some(ref count) = pending_count {
+                items.push((
+                    "Pending / Failed Saves",
+                    Some((count.as_str(), theme.warning)),
                 ));
             }
             clickable_rows = items.len();
-            for (idx, item) in items.iter().enumerate() {
-                let style = if idx == pal.cursor {
-                    active_style
-                } else {
-                    Style::default()
-                };
-                lines.push(Line::from(Span::styled(format!(" {item} "), style)));
+            for (idx, (item, right)) in items.into_iter().enumerate() {
+                lines.push(palette_row(
+                    item,
+                    right,
+                    idx == pal.cursor,
+                    row_w,
+                    theme,
+                    icons,
+                ));
             }
         }
         PaletteScreen::ServiceModel => {
             let mut idx = 0usize;
             for svc in &app.services {
                 for m in &svc.models {
-                    let style = if idx == pal.cursor {
-                        active_style
-                    } else {
-                        Style::default()
-                    };
-                    lines.push(Line::from(Span::styled(
-                        format!(" {}/{} ({}) ", svc.name, m, svc.protocol),
-                        style,
-                    )));
+                    let label = format!("{}/{} ({})", svc.name, m, svc.protocol);
+                    let is_active = app
+                        .effective_service()
+                        .map_or(app.effective_model() == Some(m.as_str()), |s| {
+                            s == svc.name && app.effective_model() == Some(m.as_str())
+                        });
+                    let right = is_active.then_some((saved_mark, theme.success));
+                    lines.push(palette_row(
+                        &label,
+                        right,
+                        idx == pal.cursor,
+                        row_w,
+                        theme,
+                        icons,
+                    ));
                     idx += 1;
                 }
             }
             clickable_rows = idx;
             if idx == 0 {
-                lines.push(Line::from(Span::styled(
-                    "No services loaded (check konyac /health)",
-                    Style::default().fg(theme.error),
-                )));
+                render_empty_state(
+                    frame,
+                    body,
+                    "No services loaded (check konyac /health)".into(),
+                    theme.error,
+                );
+                return;
             }
         }
         PaletteScreen::TargetLang => {
+            let current = app.effective_target_lang();
             clickable_rows = COMMON_LANGS.len();
             for (idx, lang) in COMMON_LANGS.iter().enumerate() {
-                let style = if idx == pal.cursor && pal.custom_lang.is_empty() {
-                    active_style
-                } else {
-                    Style::default()
-                };
-                lines.push(Line::from(Span::styled(format!(" {lang} "), style)));
+                let selected = idx == pal.cursor && pal.custom_lang.is_empty();
+                let right = lang
+                    .eq_ignore_ascii_case(current)
+                    .then_some((saved_mark, theme.success));
+                lines.push(palette_row(lang, right, selected, row_w, theme, icons));
             }
         }
         PaletteScreen::CefrLevel => {
             clickable_rows = crate::config::CefrLevel::ALL.len();
             for (idx, level) in crate::config::CefrLevel::ALL.iter().enumerate() {
-                let style = if idx == pal.cursor {
-                    Style::default().fg(theme.pill_fg).bg(theme.accent)
-                } else {
-                    Style::default()
-                };
-                lines.push(Line::from(Span::styled(format!(" {level} "), style)));
+                let right =
+                    (*level == app.config.cefr_level).then_some((saved_mark, theme.success));
+                lines.push(palette_row(
+                    &level.to_string(),
+                    right,
+                    idx == pal.cursor,
+                    row_w,
+                    theme,
+                    icons,
+                ));
             }
         }
         PaletteScreen::Thinking => {
             let items = ["default", "minimal", "low", "medium", "high"];
             clickable_rows = items.len();
             for (idx, item) in items.iter().enumerate() {
-                let style = if idx == pal.cursor {
-                    active_style
+                let is_active = if idx == 0 {
+                    app.explicit_thinking.is_none()
                 } else {
-                    Style::default()
+                    app.explicit_thinking.is_some_and(|t| t.as_str() == *item)
                 };
-                lines.push(Line::from(Span::styled(format!(" {item} "), style)));
+                let right = is_active.then_some((saved_mark, theme.success));
+                lines.push(palette_row(
+                    item,
+                    right,
+                    idx == pal.cursor,
+                    row_w,
+                    theme,
+                    icons,
+                ));
             }
         }
         PaletteScreen::PendingSaves => {
             if app.blocked_wb_saves.is_empty() {
-                lines.push(Line::from(Span::styled(
-                    "No pending or failed saves.",
-                    Style::default().fg(theme.text_muted),
-                )));
-            } else {
-                clickable_rows = app.blocked_wb_saves.len();
-                for (idx, item) in app.blocked_wb_saves.iter().enumerate() {
-                    let stale_tag = if item.manifest.schemas != app.schema_manifest.schemas
-                        || item.manifest.manifest_etag != app.schema_manifest.manifest_etag
-                        || !item.manifest.from_daemon
-                    {
-                        " [stale]"
-                    } else {
-                        ""
-                    };
-                    let err_preview: String = item.error.chars().take(28).collect();
-                    let label = format!(
-                        " {} ({}){} — {} ",
-                        item.frozen.req.lemma, item.frozen.status, stale_tag, err_preview
-                    );
-                    let style = if idx == pal.cursor {
-                        active_style
-                    } else {
-                        Style::default()
-                    };
-                    lines.push(Line::from(Span::styled(label, style)));
-                }
+                render_empty_state(
+                    frame,
+                    body,
+                    "No pending or failed saves.".into(),
+                    theme.text_muted,
+                );
+                return;
+            }
+            clickable_rows = app.blocked_wb_saves.len();
+            for (idx, item) in app.blocked_wb_saves.iter().enumerate() {
+                let stale_tag = if item.manifest.schemas != app.schema_manifest.schemas
+                    || item.manifest.manifest_etag != app.schema_manifest.manifest_etag
+                    || !item.manifest.from_daemon
+                {
+                    " [stale]"
+                } else {
+                    ""
+                };
+                let err_preview: String = item.error.chars().take(28).collect();
+                let label = format!(
+                    "{} ({}){} — {}",
+                    item.frozen.req.lemma, item.frozen.status, stale_tag, err_preview
+                );
+                lines.push(palette_row(
+                    &label,
+                    None,
+                    idx == pal.cursor,
+                    row_w,
+                    theme,
+                    icons,
+                ));
             }
         }
     }

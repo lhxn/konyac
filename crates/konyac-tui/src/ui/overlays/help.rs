@@ -1,11 +1,14 @@
 use crate::app::App;
+use crate::config::IconMode;
 use crate::markdown::{wrap_plain_text, wrap_spans};
 use crate::ui::hints::{HelpLayout, help_groups_for, modal_hints_for};
+use crate::ui::icons::IconSet;
 use crate::ui::icons_for;
 use crate::ui::state::UiState;
 use crate::ui::theme::Theme;
 use crate::ui::widgets::modal::{render_modal_bottom, render_modal_frame};
 use crate::ui::widgets::panel::render_scrollbar;
+use crate::ui::widgets::tabs::bar_glyph;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -32,7 +35,9 @@ pub fn render(
         &format!(" {}Keybindings & Help ", icons.help),
         theme.accent,
         icons,
+        theme,
     );
+    ui.hit_map.overlay_rect = Some(popup);
 
     let hints = modal_hints_for(app, icons.spinner(app.spinner_tick));
     render_modal_bottom(frame, app, hint_area, &hints, theme);
@@ -54,6 +59,7 @@ pub fn render(
                     &group.items,
                     body.width.max(1),
                     key_width,
+                    icons,
                     theme,
                 );
                 lines.push(Line::default());
@@ -84,7 +90,15 @@ pub fn render(
                 .unwrap_or(0);
 
             let mut left = Vec::new();
-            push_help_group(&mut left, nav.title, &nav.items, col_w, left_max_key, theme);
+            push_help_group(
+                &mut left,
+                nav.title,
+                &nav.items,
+                col_w,
+                left_max_key,
+                icons,
+                theme,
+            );
             left.push(Line::default());
             push_help_group(
                 &mut left,
@@ -92,6 +106,7 @@ pub fn render(
                 &edit.items,
                 col_w,
                 left_max_key,
+                icons,
                 theme,
             );
 
@@ -102,6 +117,7 @@ pub fn render(
                 &actions.items,
                 right_w,
                 right_max_key,
+                icons,
                 theme,
             );
             right.push(Line::default());
@@ -111,6 +127,7 @@ pub fn render(
                 &sys.items,
                 right_w,
                 right_max_key,
+                icons,
                 theme,
             );
 
@@ -160,6 +177,7 @@ pub fn render(
                     &group.items,
                     body.width,
                     key_w,
+                    icons,
                     theme,
                 );
                 out.push(Line::default());
@@ -192,15 +210,37 @@ fn push_help_group(
     items: &[(String, &'static str)],
     max_width: u16,
     column_max_key: usize,
+    icons: IconSet,
     theme: &Theme,
 ) {
-    for l in wrap_plain_text(title, max_width) {
-        out.push(Line::from(Span::styled(
-            l,
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD),
-        )));
+    for (idx, l) in wrap_plain_text(title, max_width.saturating_sub(2).max(1))
+        .into_iter()
+        .enumerate()
+    {
+        if icons.mode == IconMode::Ascii {
+            out.push(Line::from(Span::styled(
+                l,
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            )));
+        } else {
+            let prefix = if idx == 0 {
+                Span::styled(
+                    format!("{} ", bar_glyph(icons)),
+                    Style::default().fg(theme.accent),
+                )
+            } else {
+                Span::raw("  ")
+            };
+            out.push(Line::from(vec![
+                prefix,
+                Span::styled(
+                    l,
+                    Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
+                ),
+            ]));
+        }
     }
     let w = max_width.max(1) as usize;
     let max_key_col = if w >= 42 {
@@ -222,7 +262,9 @@ fn push_help_group(
             let combined = vec![
                 Span::styled(
                     format!("  {k}: "),
-                    Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
+                    Style::default()
+                        .fg(theme.accent)
+                        .add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(
                     (*desc).to_string(),
@@ -245,7 +287,9 @@ fn push_help_group(
                     out.push(Line::from(vec![
                         Span::styled(
                             key_prefix.clone(),
-                            Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
+                            Style::default()
+                                .fg(theme.accent)
+                                .add_modifier(Modifier::BOLD),
                         ),
                         Span::styled(part, Style::default().fg(theme.text_secondary)),
                     ]));

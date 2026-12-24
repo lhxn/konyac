@@ -134,6 +134,18 @@ pbpaste | konyac-tui --popup --output-file "$tmp"
 rm -f "$tmp"
 ```
 
+### 4. Persistent selection popup
+
+Run the first command in a terminal and the second from a shortcut. The socket must live in a private directory owned by your user (mode `0700`). Each accepted request opens a session, including repeated selections. With multiple sessions, a tab bar shows short source titles and labels unsent text as `Draft`. Click a tab or scroll over it to switch. **Ctrl+Tab** and **Ctrl+Shift+Tab** cycle forward and backward. **Ctrl+1–9** jumps to a numbered session. In Translate and Follow-up Normal mode, **h/l** move left/right and **1–9** jump directly. Existing custom bindings take priority. The Ghostty popup forwards these Ctrl shortcuts locally. Other terminals must pass them through to the TUI. In Normal mode, **q** closes the current session and the last one exits. At 12 sessions, close one before sending more. Drafts live in memory until closed.
+
+For Hyprland with Ghostty, install [the launcher](packaging/omarchy/konyac-popup) as `~/.local/bin/konyac-popup`. Bind `konyac-popup` to toggle the window and `konyac-popup --selection` to translate the Wayland primary selection. Only the second command sends selected text and the active window label to your configured translation service.
+
+```bash
+konyac-tui --popup --listen "$XDG_RUNTIME_DIR/konyac-popup.sock"
+# From another terminal or shortcut
+wl-paste --primary --no-newline --type text | konyac-tui --send-selection "$XDG_RUNTIME_DIR/konyac-popup.sock"
+```
+
 ## Configuration
 
 ### `konyac` (`~/.config/konyac/config.toml`)

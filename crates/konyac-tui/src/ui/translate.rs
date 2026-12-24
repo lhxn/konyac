@@ -3,8 +3,10 @@ use crate::editor_layout::WrappedEditorLayout;
 use crate::markdown::wrap_plain_text;
 use crate::ui::state::{EditorLayoutCache, UiState};
 use crate::ui::theme::Theme;
+use crate::ui::widgets::empty::render_empty_state;
 use crate::ui::widgets::panel::{
-    card_block, card_h_pad, pad_card_inner, pad_card_inner_v, panel_title, render_scrollbar,
+    card_block, card_h_pad, pad_card_inner, pad_card_inner_v, panel_title, render_divider,
+    render_scrollbar,
 };
 use crate::ui::{anchored_viewport_skip, icons_for, visible_cached_lines};
 use ratatui::Frame;
@@ -63,6 +65,7 @@ fn render_translate_horizontal(
 ) {
     let cols = Layout::default()
         .direction(Direction::Horizontal)
+        .spacing(1)
         .constraints([Constraint::Percentage(42), Constraint::Percentage(58)])
         .split(area);
 
@@ -145,28 +148,46 @@ fn render_source_card(
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let layout = &ui.source_editor_cache.as_ref().unwrap().layout;
-    render_source_editor(
+    let text_area = pad_card_inner(inner);
+    let skip = render_source_editor(
         frame,
-        pad_card_inner(inner),
+        text_area,
         layout,
         cursor,
+        app.source_scroll,
         empty,
         focused,
         theme,
     );
+    ui.metrics.source_max_scroll = layout
+        .visual_rows()
+        .saturating_sub(text_area.height as usize) as u16;
+    if !empty {
+        render_scrollbar(
+            frame,
+            area,
+            layout.visual_rows(),
+            text_area.height as usize,
+            skip as u16,
+            theme,
+            icons,
+        );
+    }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_source_editor(
     frame: &mut Frame,
     text_area: Rect,
     layout: &WrappedEditorLayout,
     cursor: usize,
+    scroll: u16,
     empty: bool,
     focused: bool,
     theme: &Theme,
-) {
+) -> usize {
     if text_area.width == 0 || text_area.height == 0 {
-        return;
+        return 0;
     }
     let (cursor_row, cursor_col) = if focused {
         layout.cursor_pos(cursor)
@@ -189,7 +210,12 @@ fn render_source_editor(
         );
     } else {
         let visible = text_area.height as usize;
-        skip = anchored_viewport_skip(layout.visual_rows(), visible, cursor_row, focused);
+        let max_skip = layout.visual_rows().saturating_sub(visible);
+        skip = if focused {
+            anchored_viewport_skip(layout.visual_rows(), visible, cursor_row, true)
+        } else {
+            usize::from(scroll).min(max_skip)
+        };
         let lines: Vec<Line> = layout
             .lines()
             .iter()
@@ -209,6 +235,7 @@ fn render_source_editor(
             frame.set_cursor_position(Position { x: cx, y: cy });
         }
     }
+    skip
 }
 
 fn output_card_title(app: &App, focused: bool, theme: &Theme) -> Line<'static> {
@@ -283,9 +310,9 @@ fn render_output_card(
     if padded.width == 0 || padded.height == 0 {
         return;
     }
-    let (out_area, wb_area) = if show_wb_bar {
+    let (out_area, wb_div, wb_area) = if show_wb_bar {
         if padded.height >= 3 {
-            let [out, _, wb] = Layout::default()
+            let [out, div, wb] = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([
                     Constraint::Min(1),
@@ -293,16 +320,16 @@ fn render_output_card(
                     Constraint::Length(1),
                 ])
                 .areas(padded);
-            (out, Some(wb))
+            (out, Some(div), Some(wb))
         } else {
             let [out, wb] = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([Constraint::Min(1), Constraint::Length(1)])
                 .areas(padded);
-            (out, Some(wb))
+            (out, None, Some(wb))
         }
     } else {
-        (padded, None)
+        (padded, None, None)
     };
     ui.metrics.output_viewport_height = out_area.height.max(1);
     if let StreamState::Untranslatable(reason) = &app.translation_stream {
@@ -337,10 +364,7 @@ fn render_output_card(
                 StreamState::Streaming { .. } => "Waiting for translation stream...",
                 _ => "Translation result will appear here.",
             };
-            frame.render_widget(
-                Paragraph::new(Span::styled(hint, Style::default().fg(theme.text_muted))),
-                out_area,
-            );
+            render_empty_state(frame, out_area, hint.into(), theme.text_muted);
         }
     } else {
         let scroll = app.output_scroll;
@@ -365,12 +389,17 @@ fn render_output_card(
         );
     }
 
+    if let Some(div_area) = wb_div {
+        render_divider(frame, div_area, theme, icons);
+    }
     if let Some(wb_area) = wb_area {
+        ui.hit_map.translate_workbench_strip = Some(wb_area);
         render_workbench_strip(frame, wb_area, app, theme);
     }
 }
 
 fn render_workbench_strip(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
+    use unicode_width::UnicodeWidthStr;
     let Some(ref wb) = app.workbench_cache else {
         return;
     };
@@ -409,13 +438,34 @@ fn render_workbench_strip(frame: &mut Frame, area: Rect, app: &App, theme: &Them
     } else {
         theme.accent
     };
-    frame.render_widget(
-        Paragraph::new(Span::styled(
-            crate::ui::truncate_to_width(&status_text, area.width as usize),
-            Style::default().fg(color),
-        )),
-        area,
-    );
+    let key_str = app
+        .config
+        .keybindings
+        .translate_normal
+        .extract_vocab
+        .to_string();
+    let cue_w = key_str.width() + " Open".width();
+    let avail = usize::from(area.width);
+    if status_text.width() + 2 + cue_w <= avail {
+        let gap = avail - status_text.width() - cue_w;
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled(status_text, Style::default().fg(color)),
+                Span::raw(" ".repeat(gap)),
+                Span::styled(key_str, theme.keycap_style(false)),
+                Span::styled(" Open", theme.keycap_label_style(false)),
+            ])),
+            area,
+        );
+    } else {
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                crate::ui::truncate_to_width(&status_text, avail),
+                Style::default().fg(color),
+            )),
+            area,
+        );
+    }
 }
 
 #[cfg(test)]

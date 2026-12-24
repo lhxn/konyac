@@ -55,6 +55,7 @@ impl App {
         spec: KeySpec,
         raw: KeyEvent,
         repeat: bool,
+        matched: &mut bool,
     ) -> Vec<Action> {
         if self.vocab.pending_mutation.is_some() {
             self.overlay = Some(Overlay::Vocab(Box::new(modal)));
@@ -68,6 +69,23 @@ impl App {
             } else {
                 Vec::new()
             };
+        }
+
+        if let VocabModal::TipForm { form, .. } = &mut modal {
+            let submit = self.handle_tip_edit_key(form, spec, raw, repeat, matched);
+            if submit {
+                let result = modal.mutation();
+                self.overlay = Some(Overlay::Vocab(Box::new(modal)));
+                return match result {
+                    Ok(mutation) => self.start_vocab_mutation(mutation),
+                    Err(error) => {
+                        self.set_toast(ToastKind::Warning, error);
+                        Vec::new()
+                    }
+                };
+            }
+            self.overlay = Some(Overlay::Vocab(Box::new(modal)));
+            return Vec::new();
         }
 
         if spec == enter {

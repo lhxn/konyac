@@ -162,7 +162,7 @@ fn renders_narrow_wide_breakpoints_icon_modes_and_reclaims_toast_row() {
 
     let (rows_tiny, _) = render_to_strings(&mut app, 40, 12);
     assert!(rows_tiny[0].contains("INSERT"));
-    assert!(rows_tiny[11].contains("[Esc]"));
+    assert!(rows_tiny[11].contains("Esc"));
 
     let (stacked, _) = render_to_strings(&mut app, 89, 20);
     let (side_by_side, _) = render_to_strings(&mut app, 90, 20);
@@ -245,8 +245,8 @@ fn workbench_toast_stays_inside_modal_and_is_pruned_on_close() {
         .position(|row| row.contains("No vocabulary items"))
         .unwrap();
     assert_eq!(toast_y, popup_bottom - 1);
-    assert!(before[toast_y].contains("[Esc] Close"));
-    assert!(!with_toast[toast_y].contains("[Esc] Close"));
+    assert!(before[toast_y].contains("Esc Close"));
+    assert!(!with_toast[toast_y].contains("Esc Close"));
     assert_eq!(&with_toast[popup_bottom + 1..], &before[popup_bottom + 1..]);
 
     app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
@@ -268,12 +268,12 @@ fn modal_hints_and_help_use_configured_keys() {
 
     app.overlay = Some(Overlay::History(HistoryOverlayState::default()));
     let history = render_to_strings(&mut app, 100, 24).0.join("\n");
-    assert!(history.contains("[Ctrl+W] Close"));
-    assert!(history.contains("[c] Copy"));
+    assert!(history.contains("Ctrl+W Close"));
+    assert!(history.contains("c Copy"));
 
     app.overlay = Some(Overlay::Help { scroll: 0 });
     let help = render_to_strings(&mut app, 100, 28).0.join("\n");
-    assert!(help.contains("[?/Ctrl+W] Close"));
+    assert!(help.contains("?/Ctrl+W Close"));
     assert!(help.contains("Toggle Help"));
     assert!(help.contains("Quit from Translate Normal"));
     assert!(help.contains("Quit from Follow-up Normal"));
@@ -282,7 +282,7 @@ fn modal_hints_and_help_use_configured_keys() {
     app.overlay = None;
     app.view = View::Followup;
     let followup = render_to_strings(&mut app, 100, 24).0.join("\n");
-    assert!(followup.contains("[t] Distill tip"));
+    assert!(followup.contains("t Distill tip"));
 }
 
 #[test]
@@ -353,8 +353,8 @@ fn preview_hints_follow_save_readiness_and_target_lock() {
     app.vocabd_writable = false;
     app.overlay = Some(card(SaveState::Idle, false));
     let offline = render_with_ui(&mut app, &mut ui, 100, 24).0.join("\n");
-    assert!(!offline.contains("[Enter] Save"));
-    assert!(offline.contains("[Esc] Close"));
+    assert!(!offline.contains("Enter Save"));
+    assert!(offline.contains("Esc Close"));
 
     app.vocabd_writable = true;
     app.overlay = Some(card(SaveState::Idle, true));
@@ -362,7 +362,7 @@ fn preview_hints_follow_save_readiness_and_target_lock() {
         !render_with_ui(&mut app, &mut ui, 100, 24)
             .0
             .join("\n")
-            .contains("[Enter] Save")
+            .contains("Enter Save")
     );
 
     app.overlay = Some(card(SaveState::Idle, false));
@@ -370,12 +370,12 @@ fn preview_hints_follow_save_readiness_and_target_lock() {
         render_with_ui(&mut app, &mut ui, 100, 24)
             .0
             .join("\n")
-            .contains("[Enter] Save")
+            .contains("Enter Save")
     );
 
     app.overlay = Some(tip(SaveState::Idle));
     let tip_screen = render_with_ui(&mut app, &mut ui, 100, 24).0.join("\n");
-    assert!(tip_screen.contains("[↑/↓] Target"));
+    assert!(tip_screen.contains("↑/↓ Target"));
     let cached = ui
         .preview_body_cache
         .as_ref()
@@ -411,9 +411,9 @@ fn preview_hints_follow_save_readiness_and_target_lock() {
     for preview in [card(saving.clone(), false), tip(saving)] {
         app.overlay = Some(preview);
         let s = render_with_ui(&mut app, &mut ui, 100, 24).0.join("\n");
-        assert!(!s.contains("[Esc] Close"));
-        assert!(!s.contains("[Enter] Save"));
-        assert!(!s.contains("[↑/↓] Target"));
+        assert!(!s.contains("Esc Close"));
+        assert!(!s.contains("Enter Save"));
+        assert!(!s.contains("↑/↓ Target"));
     }
 
     app.overlay = Some(tip(SaveState::Failed {
@@ -422,9 +422,9 @@ fn preview_hints_follow_save_readiness_and_target_lock() {
         error: "Timed out".into(),
     }));
     let failed = render_with_ui(&mut app, &mut ui, 100, 24).0.join("\n");
-    assert!(failed.contains("[Enter] Save Tip"));
-    assert!(failed.contains("[Esc] Close"));
-    assert!(!failed.contains("[↑/↓] Target"));
+    assert!(failed.contains("Enter Save Tip"));
+    assert!(failed.contains("Esc Close"));
+    assert!(!failed.contains("↑/↓ Target"));
 }
 
 #[test]
@@ -625,8 +625,8 @@ fn workbench_preserves_index_preview_during_card_load_and_retry() {
     let failed = failed.join("\n");
     assert!(failed.contains("[!]"));
     assert!(failed.contains("Card load failed: timed out"));
-    assert!(failed.contains("[r] Retry"));
-    assert!(failed.contains("[Esc] Close"));
+    assert!(failed.contains("r Retry"));
+    assert!(failed.contains("Esc Close"));
     assert!(!app.has_active_spinner());
 
     app.pending_save_after_load.remove(&save_id);
@@ -636,7 +636,7 @@ fn workbench_preserves_index_preview_during_card_load_and_retry() {
     let ready = ready.join("\n");
     assert!(ready.contains("Vocab Workbench (1/2 cards)"));
     assert!(ready.contains("test definition"));
-    assert!(!ready.contains("[r] Retry"));
+    assert!(!ready.contains("r Retry"));
 
     let row = &mut app.workbench_cache.as_mut().unwrap().rows[0];
     row.match_state = MatchLookupState::InWordbook {
@@ -690,7 +690,7 @@ fn overlay_has_its_own_hints_and_dims_the_base_footer() {
     let (overlay, _) = render_to_strings(&mut app, 100, 24);
     assert_eq!(overlay[23], base[23]);
     assert!(overlay[23].contains("Insert"));
-    assert_eq!(overlay.join("\n").matches("[Esc] Cancel").count(), 1);
+    assert_eq!(overlay.join("\n").matches("Esc Cancel").count(), 1);
 
     let mut ui = UiState::default();
     let mut terminal = Terminal::new(TestBackend::new(100, 24)).unwrap();
@@ -728,9 +728,9 @@ fn topbar_background_covers_the_row_and_preserves_contrast() {
     }];
     let theme = theme::Theme::resolve(ThemeMode::Dark, app.config.accent_color);
 
-    for (mode, pill, pill_bg) in [
-        (Mode::Insert, " I INSERT ", Color::Green),
-        (Mode::Normal, " NORMAL ", theme.accent),
+    for (mode, pill, pill_fg, pill_bg) in [
+        (Mode::Insert, " I INSERT ", Color::Black, Color::Green),
+        (Mode::Normal, " . NORMAL", theme.accent, Color::Reset),
     ] {
         app.mode = mode;
         for width in [18, 100] {
@@ -742,20 +742,22 @@ fn topbar_background_covers_the_row_and_preserves_contrast() {
                 let cell = &buffer[(x, 0)];
                 if x < pill.width() as u16 {
                     assert_eq!(cell.bg, pill_bg, "pill column {x} at width {width}");
-                    assert_eq!(cell.fg, Color::Black);
-                    assert!(cell.modifier.contains(ratatui::style::Modifier::BOLD));
+                    if mode == Mode::Insert || x < 3 {
+                        assert_eq!(cell.fg, pill_fg, "pill fg column {x} at width {width}");
+                    } else {
+                        assert_eq!(
+                            cell.fg, theme.text_secondary,
+                            "normal label fg column {x} at width {width}"
+                        );
+                    }
+                    if mode == Mode::Insert || x >= 3 {
+                        assert!(cell.modifier.contains(ratatui::style::Modifier::BOLD));
+                    }
                 } else {
                     assert!(
-                        matches!(
-                            cell.bg,
-                            Color::Indexed(234) | Color::Indexed(236) | Color::Indexed(239)
-                        ),
+                        matches!(cell.bg, Color::Reset | Color::DarkGray),
                         "unexpected topbar bg {:?} at column {x}",
                         cell.bg
-                    );
-                    assert!(
-                        !matches!(cell.fg, Color::DarkGray | Color::Gray),
-                        "low-contrast foreground at column {x} at width {width}"
                     );
                 }
             }
@@ -814,19 +816,19 @@ fn topbar_renders_tabs_due_count_compact_popup_and_followup_breadcrumbs() {
     app.mode = Mode::Normal;
 
     let (rows, _) = render_to_strings(&mut app, 110, 20);
-    assert!(rows[0].contains("⇄ Translate │ ✦ Wordbook │ ◴ Review (4)"));
+    assert!(rows[0].contains("▎ ⇄ Translate   ✦ Wordbook   ◴ Review (4)"));
     assert!(!rows[0].contains("vocab(4)"));
     let footer = rows.last().unwrap();
-    assert!(footer.contains("[v] Extract"));
-    assert!(footer.contains("[f] Ask"));
-    assert!(footer.contains("[Tab] Wordbook"));
+    assert!(footer.contains("v Extract"));
+    assert!(footer.contains("f Ask"));
+    assert!(footer.contains("Tab Wordbook"));
 
     app.view = View::Wordbook;
     let (wb_rows, _) = render_to_strings(&mut app, 110, 20);
     assert!(wb_rows[0].contains("✦ Wordbook"));
     assert!(wb_rows[0].contains("▾ all/all"));
     assert!(wb_rows[0].contains("● konyac · ● vocabd "));
-    assert!(wb_rows.last().unwrap().contains("[Tab] Review"));
+    assert!(wb_rows.last().unwrap().contains("Tab Review"));
 
     app.vocab.status = Some(EntryStatus::Learning);
     app.vocab.kind = Some(EntryKind::PhrasalVerb);
@@ -839,7 +841,7 @@ fn topbar_renders_tabs_due_count_compact_popup_and_followup_breadcrumbs() {
     app.view = View::Review;
     let (rev_rows, _) = render_to_strings(&mut app, 110, 20);
     assert!(rev_rows[0].contains("◴ Review (4)"));
-    assert!(rev_rows.last().unwrap().contains("[Tab] Translate"));
+    assert!(rev_rows.last().unwrap().contains("Tab Translate"));
 
     let (narrow, _) = render_to_strings(&mut app, 60, 20);
     assert!(narrow[0].contains("◴ Review (4)"));
@@ -893,8 +895,8 @@ fn topbar_renders_tabs_due_count_compact_popup_and_followup_breadcrumbs() {
     app.view = View::Translate;
     app.popup_mode = true;
     let (popup, _) = render_to_strings(&mut app, 110, 20);
-    assert!(popup[0].contains("Translate[Pop]"));
-    assert!(!popup[0].contains("Wordbook │"));
+    assert!(popup[18].contains("Translate[Pop]"));
+    assert!(!popup[18].contains("Wordbook │"));
 }
 
 #[test]
@@ -1025,17 +1027,22 @@ fn theme_presets_render_distinct_surfaces_for_dark_light_and_ansi() {
             theme: mode,
             ..Default::default()
         };
-        let app = App::new(&cli, cfg, InitialCapture::default());
+        let mut app = App::new(&cli, cfg, InitialCapture::default());
+        app.set_mode(Mode::Normal);
         let mut ui = UiState::default();
         let backend = TestBackend::new(90, 20);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal.draw(|f| render(f, &app, &mut ui)).unwrap();
         let buf = terminal.backend().buffer();
-        results.push((buf[(89, 0)].bg, buf[(89, 0)].fg));
+        let active_tab_x = ui.hit_map.tabs[0].0.x;
+        results.push((buf[(active_tab_x, 0)].bg, buf[(89, 0)].bg));
     }
-    assert_eq!(results[0].0, Color::Indexed(236));
-    assert_eq!(results[1].0, Color::Indexed(254));
-    assert_eq!(results[2].0, Color::Reset);
+    assert_eq!(results[0].0, Color::DarkGray);
+    assert_eq!(results[0].1, Color::Reset);
+    assert_eq!(results[1].0, Color::Indexed(253));
+    assert_eq!(results[1].1, Color::Reset);
+    assert_eq!(results[2].0, Color::DarkGray);
+    assert_eq!(results[2].1, Color::Reset);
 }
 
 #[test]
@@ -1255,7 +1262,7 @@ fn tip_preview_renders_edit_form_and_refreshes_preview_after_apply() {
 
     let (before_rows, cursor_before) = render_with_ui(&mut app, &mut ui, 100, 26);
     let before = before_rows.join("\n");
-    assert!(before.contains("[e] Edit"));
+    assert!(before.contains("e Edit"));
     assert!(before.contains("Before edit"));
 
     app.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE));
@@ -1265,7 +1272,7 @@ fn tip_preview_renders_edit_form_and_refreshes_preview_after_apply() {
     assert!(edit_text.contains("Kind:"));
     assert!(edit_text.contains("Title:"));
     assert!(edit_text.contains("Content (Markdown):"));
-    assert!(edit_text.contains("[Ctrl+S] Apply"));
+    assert!(edit_text.contains("Ctrl+S Apply"));
     let (cx, cy) = cursor_edit.expect("cursor position available");
     assert_ne!(cursor_edit, cursor_before);
     assert!(edit_rows[cy as usize].contains("Before edit"));
@@ -1286,4 +1293,683 @@ fn tip_preview_renders_edit_form_and_refreshes_preview_after_apply() {
     assert!(after.contains("Tip Preview"));
     assert!(after.contains("Updated tip body"));
     assert_eq!(cursor_after, cursor_before);
+}
+
+#[test]
+fn popup_tabs_are_conditional_private_and_keep_current_session_visible() {
+    use widgets::session_tabs::SessionTab;
+    let cli = Cli::parse_from(["konyac-tui", "--popup"]);
+    let mut app = App::new(
+        &cli,
+        TuiConfig::default(),
+        InitialCapture {
+            popup_mode: true,
+            ..Default::default()
+        },
+    );
+    let mut ui = UiState::default();
+    let single = render_with_ui(&mut app, &mut ui, 96, 20).0;
+    assert!(single[18].contains("Translate[Pop]"));
+    assert!(single[0].contains("Source"));
+    assert!(!single[17].trim().is_empty());
+    assert_eq!(ui.hit_map.translate_source.unwrap().bottom(), 18);
+    assert!(!single[19].trim().is_empty());
+    let source = ui.hit_map.translate_source.unwrap();
+    app.handle_text_input("private input".into());
+    ui.session_tabs.push(SessionTab::from_app(&app, false));
+    app.source_text = "  ownership\n    rules".into();
+    app.translated_source_gen = app.source_gen;
+    ui.session_tabs.push(SessionTab::from_app(&app, true));
+    let rows = render_with_ui(&mut app, &mut ui, 96, 20).0;
+    assert!(!rows[17].trim().is_empty());
+    assert_eq!(ui.hit_map.translate_output.unwrap().bottom(), 18);
+    assert!(ui.hit_map.session_tabs.iter().all(|(rect, _)| rect.y == 0));
+    assert!(rows[0].contains("Draft") && !rows[0].contains("private"));
+    assert!(rows[0].contains("ownership rules") && rows[0].contains("2/2"));
+    assert!(rows[0].contains("Ctrl+Tab"));
+    assert!(rows[1].contains("Source"));
+    assert_eq!(ui.hit_map.translate_source.unwrap().y, source.y + 1);
+    for _ in 0..10 {
+        ui.session_tabs.push(SessionTab::from_app(&app, false));
+    }
+    ui.session_tabs[1].active = false;
+    ui.session_tabs[9].active = true;
+    for mode in [IconMode::Ascii, IconMode::Unicode, IconMode::Nerd] {
+        app.config.icons = mode;
+        for theme_mode in [ThemeMode::Dark, ThemeMode::Light, ThemeMode::Ansi] {
+            app.config.theme = theme_mode;
+            for w in [20, 30, 48, 68, 110, 180] {
+                let rows = render_with_ui(&mut app, &mut ui, w, 20).0;
+                assert!(rows[0].contains("10/12"), "{:?}", rows[0]);
+                assert!(rows[1].contains("Source"), "{:?}", rows[1]);
+                let active = ui
+                    .hit_map
+                    .session_tabs
+                    .iter()
+                    .find(|(_, i)| *i == 9)
+                    .map(|(r, _)| *r)
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "missing active tab at {mode:?} {theme_mode:?} w={w}: {:?}",
+                            rows[0]
+                        )
+                    });
+                assert!(
+                    active.width > 2,
+                    "{mode:?} {theme_mode:?} w={w}: {active:?}"
+                );
+                assert!(
+                    ui.hit_map
+                        .session_tabs
+                        .iter()
+                        .all(|(r, _)| r.y == 0 && r.right() <= w - 7)
+                );
+                for pair in ui.hit_map.session_tabs.windows(2) {
+                    assert!(
+                        pair[0].0.right() <= pair[1].0.x,
+                        "overlapping hit rects at {mode:?} {theme_mode:?} w={w}: {pair:?}"
+                    );
+                }
+                assert_eq!(ui.hit_map.translate_output.unwrap().bottom(), 18);
+                if mode == IconMode::Ascii {
+                    assert!(rows[0].is_ascii());
+                }
+            }
+        }
+    }
+    let compact = render_with_ui(&mut app, &mut ui, 80, 6).0;
+    assert!(compact[4].contains("10/12"));
+    assert!(ui.hit_map.session_tabs.is_empty());
+    ui.session_tabs.clear();
+    render_with_ui(&mut app, &mut ui, 96, 20);
+    assert_eq!(ui.hit_map.translate_source.unwrap(), source);
+}
+
+#[test]
+fn popup_session_tabs_use_capsule_surface_styles_and_water_filling() {
+    use widgets::session_tabs::SessionTab;
+    let cli = Cli::parse_from(["konyac-tui", "--popup"]);
+    let mut app = App::new(
+        &cli,
+        TuiConfig::default(),
+        InitialCapture {
+            popup_mode: true,
+            ..Default::default()
+        },
+    );
+    let mut ui = UiState::default();
+    app.handle_text_input("private input".into());
+    ui.session_tabs.push(SessionTab::from_app(&app, false));
+    app.source_text = "ownership and borrowing semantics in rust".into();
+    app.translated_source_gen = app.source_gen;
+    ui.session_tabs.push(SessionTab::from_app(&app, true));
+
+    let render_buf = |app: &mut App, ui: &mut UiState, w: u16, h: u16| -> Buffer {
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|f| render(f, app, ui)).unwrap();
+        terminal.backend().buffer().clone()
+    };
+
+    app.config.icons = IconMode::Nerd;
+    app.config.theme = ThemeMode::Dark;
+    let dark = theme::Theme::resolve(ThemeMode::Dark, app.config.accent_color);
+    let buf = render_buf(&mut app, &mut ui, 96, 20);
+    let row0: String = (0..96u16).map(|x| buf[(x, 0)].symbol()).collect();
+    let col_of = |needle: &str| -> u16 {
+        let byte_idx = row0.find(needle).unwrap();
+        row0[..byte_idx].width() as u16
+    };
+    assert!(
+        row0.contains("ownership and borrowing sem…"),
+        "expected water-filled title > 20 cols, got {row0:?}"
+    );
+    assert_eq!(buf[(0, 0)].bg, dark.topbar_bg);
+    assert_eq!(buf[(95, 0)].bg, dark.topbar_bg);
+    let inactive_rect = ui
+        .hit_map
+        .session_tabs
+        .iter()
+        .find(|(_, i)| *i == 0)
+        .unwrap()
+        .0;
+    let active_rect = ui
+        .hit_map
+        .session_tabs
+        .iter()
+        .find(|(_, i)| *i == 1)
+        .unwrap()
+        .0;
+    let draft_x = col_of("Draft");
+    assert_eq!(buf[(draft_x, 0)].bg, dark.topbar_bg);
+    assert_eq!(buf[(inactive_rect.x, 0)].bg, dark.topbar_bg);
+    let title_x = col_of("ownership");
+    assert_eq!(buf[(title_x, 0)].bg, dark.capsule_active_bg);
+    assert_eq!(buf[(title_x, 0)].fg, dark.text);
+    assert!(buf[(title_x, 0)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buf[(active_rect.x, 0)].symbol(), "▎");
+    assert_eq!(buf[(active_rect.x, 0)].fg, dark.accent);
+    assert_eq!(buf[(active_rect.x, 0)].bg, dark.capsule_active_bg);
+
+    // ANSI mode keeps canvas-native bar free of stray bracket/powerline glyphs.
+    app.config.theme = ThemeMode::Ansi;
+    let buf = render_buf(&mut app, &mut ui, 96, 20);
+    assert_eq!(buf[(0, 0)].symbol(), " ");
+    assert_eq!(buf[(active_rect.x, 0)].symbol(), "▎");
+}
+
+#[test]
+fn popup_status_stays_above_hints_and_toasts_with_clickable_navigation() {
+    let cli = Cli::parse_from(["konyac-tui", "--popup"]);
+    let mut app = App::new(
+        &cli,
+        TuiConfig::default(),
+        InitialCapture {
+            popup_mode: true,
+            ..Default::default()
+        },
+    );
+    let mut ui = UiState::default();
+    app.mode = Mode::Normal;
+    app.view = View::Wordbook;
+    let rows = render_with_ui(&mut app, &mut ui, 130, 22).0;
+    assert!(rows[20].contains("Wordbook"));
+    assert!(rows[21].contains("Review"));
+    assert!(!ui.hit_map.tabs.is_empty());
+    assert!(ui.hit_map.tabs.iter().all(|(r, _)| r.y == 20));
+    app.view = View::Followup;
+    app.set_toast(ToastKind::Info, "Test notification");
+    let rows = render_with_ui(&mut app, &mut ui, 78, 13).0;
+    assert!(rows[11].contains("Ask"));
+    assert!(rows[12].contains("Test notification"));
+    assert_eq!(ui.hit_map.followup_back.unwrap().y, 11);
+    assert_eq!(ui.hit_map.followup_input.unwrap().bottom(), 11);
+    app.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: ui.hit_map.followup_back.unwrap().x,
+            row: 11,
+            modifiers: KeyModifiers::NONE,
+        },
+        &ui.hit_map,
+    );
+    assert_eq!(app.view, View::Translate);
+}
+
+#[test]
+fn modal_scrim_dims_background_and_click_outside_respects_lock() {
+    let cli = Cli::parse_from(["konyac-tui"]);
+    let mut app = App::new(&cli, TuiConfig::default(), InitialCapture::default());
+    app.mode = Mode::Normal;
+    app.overlay = Some(Overlay::ManualPhrase {
+        input: "word".into(),
+        cursor: 4,
+    });
+    let mut ui = UiState::default();
+    let mut terminal = Terminal::new(TestBackend::new(90, 22)).unwrap();
+    terminal.draw(|frame| render(frame, &app, &mut ui)).unwrap();
+    let buf = terminal.backend().buffer();
+    let popup = ui.hit_map.overlay_rect.expect("overlay rect");
+    assert!(buf[(0, 0)].modifier.contains(Modifier::DIM));
+    assert!(!buf[(popup.x, popup.y)].modifier.contains(Modifier::DIM));
+
+    // Click outside closes unlocked modal.
+    app.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 0,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        },
+        &ui.hit_map,
+    );
+    assert!(app.overlay.is_none());
+
+    // Click outside is ignored while a vocab mutation is in flight.
+    use crate::client::vocabd::EntryDetail;
+    use crate::vocab::{Mutation, VocabModal};
+    app.overlay = Some(Overlay::Vocab(Box::new(VocabModal::ConfirmDeleteEntry {
+        entry: EntryDetail {
+            id: "e1".into(),
+            lemma: "ring".into(),
+            revision: 1,
+            ..Default::default()
+        },
+    })));
+    app.vocab.pending_mutation = Some(Mutation::DeleteEntry("e1".into(), 1));
+    render_with_ui(&mut app, &mut ui, 90, 22);
+    app.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 0,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        },
+        &ui.hit_map,
+    );
+    assert!(matches!(app.overlay, Some(Overlay::Vocab(_))));
+}
+
+#[test]
+fn palette_uses_unified_selection_style_and_second_click_confirms() {
+    let cli = Cli::parse_from(["konyac-tui"]);
+    let mut app = App::new(&cli, TuiConfig::default(), InitialCapture::default());
+    app.config.icons = IconMode::Ascii;
+    app.mode = Mode::Normal;
+    app.overlay = Some(Overlay::CommandPalette(CommandPaletteState {
+        screen: PaletteScreen::CefrLevel,
+        root_cursor: 3,
+        cursor: 1,
+        custom_lang: String::new(),
+        custom_lang_cursor: 0,
+    }));
+    let mut ui = UiState::default();
+    let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
+    terminal.draw(|frame| render(frame, &app, &mut ui)).unwrap();
+    let list = ui.hit_map.overlay_list.expect("palette list hit area");
+    let buf = terminal.backend().buffer();
+    let selected_row = list.rect.y + 1;
+    let theme = Theme::resolve(app.config.theme, app.config.accent_color);
+    assert_eq!(buf[(list.rect.x, selected_row)].bg, theme.selection_bg);
+    assert!(
+        buf[(list.rect.x, selected_row)]
+            .modifier
+            .contains(Modifier::BOLD)
+    );
+    assert_eq!(
+        buf[(list.rect.right() - 1, selected_row)].bg,
+        theme.selection_bg
+    );
+
+    // Second click on selected CefrLevel confirms it.
+    app.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: list.rect.x + 3,
+            row: selected_row,
+            modifiers: KeyModifiers::NONE,
+        },
+        &ui.hit_map,
+    );
+    assert_eq!(app.config.cefr_level, CefrLevel::ALL[1]);
+    assert!(app.overlay.is_none());
+}
+
+#[test]
+fn review_centers_front_formats_subday_interval_and_exposes_clickable_actions() {
+    use crate::client::vocabd::{
+        DueCard, EntryDetail, RatingPreview, RatingPreviews, ReviewPhase, ReviewRating,
+    };
+    use crate::vocab::ReviewUiState;
+
+    let cli = Cli::parse_from(["konyac-tui", "--review"]);
+    let mut app = App::new(&cli, TuiConfig::default(), InitialCapture::default());
+    let preview = |rating, days| RatingPreview {
+        rating,
+        next_state: ReviewPhase::Learning,
+        next_due_at: 0,
+        interval_days: days,
+    };
+    app.vocabd_online = true;
+    app.vocabd_writable = true;
+    app.vocab.due = Some(DueCard {
+        entry: EntryDetail {
+            id: "e1".into(),
+            lemma: "ephemeral".into(),
+            phonetic: Some("/ɪˈfɛmərəl/".into()),
+            revision: 1,
+            ..Default::default()
+        },
+        previews: RatingPreviews {
+            again: preview(ReviewRating::Again, 0),
+            hard: preview(ReviewRating::Hard, 1),
+            good: preview(ReviewRating::Good, 3),
+            easy: preview(ReviewRating::Easy, 7),
+        },
+    });
+    app.vocab.review = ReviewUiState::Hidden;
+    let mut ui = UiState::default();
+    let (rows, _) = render_with_ui(&mut app, &mut ui, 90, 20);
+    let lemma_row = rows.iter().position(|r| r.contains("ephemeral")).unwrap();
+    assert!(lemma_row > 3, "front card should be vertically centered");
+    let reveal = ui
+        .hit_map
+        .review_actions
+        .iter()
+        .find(|(_, a)| *a == state::ReviewClickAction::Reveal)
+        .expect("reveal button hit rect")
+        .0;
+    assert!(
+        ui.hit_map
+            .review_actions
+            .iter()
+            .any(|(_, a)| *a == state::ReviewClickAction::Master)
+    );
+    assert!(
+        ui.hit_map
+            .review_actions
+            .iter()
+            .any(|(_, a)| *a == state::ReviewClickAction::Suspend)
+    );
+
+    app.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: reveal.x,
+            row: reveal.y,
+            modifiers: KeyModifiers::NONE,
+        },
+        &ui.hit_map,
+    );
+    assert!(matches!(app.vocab.review, ReviewUiState::Revealed));
+    let (revealed_rows, _) = render_with_ui(&mut app, &mut ui, 90, 20);
+    let joined = revealed_rows.join("\n");
+    assert!(joined.contains("1 Again (<1d)"));
+    assert!(joined.contains("3 Good (3d)"));
+}
+
+#[test]
+fn followup_styles_wrapped_questions_scrolls_long_turns_and_clicks_to_select() {
+    let cli = Cli::parse_from(["konyac-tui"]);
+    let mut app = App::new(&cli, TuiConfig::default(), InitialCapture::default());
+    app.view = View::Followup;
+    app.mode = Mode::Normal;
+    app.translate_followup.turns = vec![
+        FollowupTurn {
+            question: "A very long wrapped question that definitely spans multiple rows in a narrow viewport".into(),
+            answer: (1..=12)
+                .map(|i| format!("Line {i} of first answer"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            complete: true,
+            error: None,
+            rev: 1,
+        },
+        FollowupTurn {
+            question: "Second question?".into(),
+            answer: "Second answer.".into(),
+            complete: true,
+            error: None,
+            rev: 1,
+        },
+    ];
+    let mut ui = UiState::default();
+    let mut terminal = Terminal::new(TestBackend::new(60, 14)).unwrap();
+    terminal.draw(|frame| render(frame, &app, &mut ui)).unwrap();
+    app.sync_ui_metrics(&ui.metrics);
+    let buf = terminal.backend().buffer();
+    let body = ui.hit_map.followup_turns_body.expect("followup body");
+    let theme = Theme::resolve(app.config.theme, app.config.accent_color);
+    // Second wrapped question row keeps accent + bold styling.
+    let q_line2 = body.y + 1;
+    assert_eq!(buf[(body.x + 5, q_line2)].fg, theme.accent);
+    assert!(buf[(body.x + 5, q_line2)].modifier.contains(Modifier::BOLD));
+
+    // Pressing j scrolls inside the oversized first turn instead of jumping to turn 2.
+    let _ = app.handle_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE));
+    assert_eq!(app.translate_followup.selected, 0);
+    assert_eq!(app.translate_followup.scroll, 1);
+
+    // Pressing ] jumps directly to the next turn.
+    let _ = app.handle_key(KeyEvent::new(KeyCode::Char(']'), KeyModifiers::NONE));
+    assert_eq!(app.translate_followup.selected, 1);
+
+    // Clicking inside the first turn selects turn 0.
+    app.translate_followup.scroll = 0;
+    render_with_ui(&mut app, &mut ui, 60, 14);
+    app.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: body.x + 2,
+            row: body.y,
+            modifiers: KeyModifiers::NONE,
+        },
+        &ui.hit_map,
+    );
+    assert_eq!(app.translate_followup.selected, 0);
+}
+
+#[test]
+fn translate_source_scrolls_in_normal_mode_and_workbench_strip_opens_modal() {
+    let cli = Cli::parse_from(["konyac-tui"]);
+    let mut app = App::new(&cli, TuiConfig::default(), InitialCapture::default());
+    app.mode = Mode::Normal;
+    app.source_text = (1..=20)
+        .map(|i| format!("source line {i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    app.translation_text = "translated".into();
+    app.translation_stream = StreamState::Done;
+    app.latest_snapshot = Some(TranslationSnapshot {
+        id: 1,
+        source_text: app.source_text.clone(),
+        translation_text: "translated".into(),
+        target_lang: "zh-CN".into(),
+        is_partial: false,
+        is_complete: true,
+    });
+    app.workbench_cache = Some(VocabWorkbenchState {
+        cefr: CefrLevel::B2,
+        shown_lemmas: Vec::new(),
+        snapshot: app.latest_snapshot.clone().unwrap(),
+        source_lang: Some("en".into()),
+        manifest: SchemaManifest::bundled(),
+        rows: vec![],
+        row_indices: std::collections::HashMap::new(),
+        cursor: 0,
+        list_scroll: 0,
+        detail_scroll: 0,
+        detail_max_scroll: 0,
+        narrow_focus: WorkbenchFocus::List,
+        has_more: false,
+        skipped_invalid: 0,
+        completed_initial_fetch: true,
+        page_status: WorkbenchPageStatus::Idle,
+        active_page_job: None,
+    });
+
+    let mut ui = UiState::default();
+    let (rows, _) = render_with_ui(&mut app, &mut ui, 96, 12);
+    assert!(rows.join("\n").contains("source line 1"));
+    assert!(app.source_max_scroll > 0);
+    let src = ui.hit_map.translate_source.expect("source hit rect");
+    app.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::ScrollDown,
+            column: src.x + 1,
+            row: src.y + 1,
+            modifiers: KeyModifiers::NONE,
+        },
+        &ui.hit_map,
+    );
+    assert_eq!(app.source_scroll, 3);
+
+    let strip = ui
+        .hit_map
+        .translate_workbench_strip
+        .expect("workbench strip hit rect");
+    app.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: strip.x,
+            row: strip.y,
+            modifiers: KeyModifiers::NONE,
+        },
+        &ui.hit_map,
+    );
+    assert!(matches!(app.overlay, Some(Overlay::VocabWorkbench)));
+}
+
+#[test]
+fn wordbook_search_pill_and_multiline_tip_form_work_together() {
+    use crate::client::vocabd::EntryDetail;
+    use crate::vocab::VocabModal;
+
+    let cli = Cli::parse_from(["konyac-tui", "--vocab"]);
+    let mut app = App::new(&cli, TuiConfig::default(), InitialCapture::default());
+    app.vocabd_online = true;
+    app.vocabd_writable = true;
+    app.schema_manifest.from_daemon = true;
+    app.vocab.search_focused = true;
+    let (rows, _) = render_to_strings(&mut app, 90, 18);
+    assert!(rows[0].contains("SEARCH"));
+
+    app.vocab.search_focused = false;
+    app.overlay = Some(Overlay::Vocab(Box::new(VocabModal::tip_form(
+        EntryDetail {
+            id: "e1".into(),
+            lemma: "run".into(),
+            revision: 1,
+            ..Default::default()
+        },
+        None,
+    ))));
+    let (tip_rows, _) = render_to_strings(&mut app, 90, 22);
+    let txt = tip_rows.join("\n");
+    assert!(txt.contains("Content (Markdown):"));
+    assert!(txt.contains("Ctrl+S Save"));
+
+    // Move to Content field, insert multi-line text, submit via Ctrl+S.
+    let _ = app.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    app.handle_text_input("line 1\nline 2".into());
+    let actions = app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+    assert!(matches!(
+        actions.as_slice(),
+        [crate::app::Action::Vocab(req)] if matches!(
+            req.as_ref(),
+            crate::vocab::Request::Mutate(crate::vocab::Mutation::AddTip { request, .. })
+                if request.content == "line 1\nline 2"
+        )
+    ));
+}
+
+#[test]
+fn history_narrow_mode_switches_panes_and_uses_empty_placeholder() {
+    let cli = Cli::parse_from(["konyac-tui"]);
+    let mut app = App::new(&cli, TuiConfig::default(), InitialCapture::default());
+    app.mode = Mode::Normal;
+    app.history = vec![HistoryEntry {
+        id: "h1".into(),
+        timestamp_secs: 100,
+        source_text: String::new(),
+        translation_text: "Preview body text".into(),
+        target_lang: "zh-CN".into(),
+        model: None,
+        translation_complete: true,
+        followup_turns: Vec::new(),
+    }];
+    app.overlay = Some(Overlay::History(HistoryOverlayState::default()));
+
+    let mut ui = UiState::default();
+    let (list_rows, _) = render_with_ui(&mut app, &mut ui, 64, 18);
+    let list_text = list_rows.join("\n");
+    assert!(list_text.contains("(empty)"));
+    assert!(!list_text.contains("[Image]"));
+    assert!(list_text.contains("Tab Pane"));
+
+    let _ = app.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    let (preview_rows, _) = render_with_ui(&mut app, &mut ui, 64, 18);
+    assert!(preview_rows.join("\n").contains("Preview body text"));
+
+    // Clicking the filter bar activates search.
+    let input = ui.hit_map.overlay_input.expect("history filter hit rect");
+    app.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: input.x,
+            row: input.y,
+            modifiers: KeyModifiers::NONE,
+        },
+        &ui.hit_map,
+    );
+    assert!(matches!(
+        app.overlay.as_ref(),
+        Some(Overlay::History(h)) if h.filter_active
+    ));
+}
+
+#[test]
+fn palette_shows_live_values_checkmarks_and_workbench_strip_has_divider_and_cue() {
+    let cli = Cli::parse_from(["konyac-tui"]);
+    let mut app = App::new(&cli, TuiConfig::default(), InitialCapture::default());
+    app.mode = Mode::Normal;
+    app.config.auto_extract = true;
+    app.config.cefr_level = CefrLevel::C1;
+
+    app.overlay = Some(Overlay::CommandPalette(CommandPaletteState {
+        screen: PaletteScreen::Root,
+        cursor: 0,
+        root_cursor: 0,
+        custom_lang: String::new(),
+        custom_lang_cursor: 0,
+    }));
+    let root_text = render_to_strings(&mut app, 100, 26).0.join("\n");
+    assert!(root_text.contains("Vocab Level"));
+    assert!(root_text.contains("C1"));
+    assert!(root_text.contains("Auto-extract Vocab"));
+    assert!(root_text.contains("ON"));
+
+    app.overlay = Some(Overlay::CommandPalette(CommandPaletteState {
+        screen: PaletteScreen::CefrLevel,
+        cursor: 0,
+        root_cursor: 0,
+        custom_lang: String::new(),
+        custom_lang_cursor: 0,
+    }));
+    let cefr_rows = render_to_strings(&mut app, 100, 26).0;
+    let c1_row = cefr_rows
+        .iter()
+        .find(|row| row.contains("C1"))
+        .expect("C1 row visible");
+    assert!(c1_row.contains(icons_for(&app).saved.trim()));
+
+    app.overlay = None;
+    app.workbench_cache = Some(VocabWorkbenchState {
+        snapshot: TranslationSnapshot {
+            id: 1,
+            source_text: "test".into(),
+            translation_text: "测试".into(),
+            target_lang: "zh-CN".into(),
+            is_partial: false,
+            is_complete: true,
+        },
+        source_lang: Some("en".into()),
+        cefr: CefrLevel::C1,
+        manifest: SchemaManifest::bundled(),
+        rows: vec![WorkbenchRow {
+            row_id: 1,
+            lemma: "run".into(),
+            kind: EntryKind::Word,
+            cefr: CefrLevel::C1,
+            source_lang: "en".into(),
+            preview_gloss: "跑".into(),
+            selected: false,
+            card_state: CardLoadState::Idle,
+            stored_card: None,
+            match_state: MatchLookupState::New,
+            matched_sense_id: None,
+            existing_senses: Vec::new(),
+            match_gen: None,
+            save_state: RowSaveState::Idle,
+        }],
+        row_indices: std::collections::HashMap::from([(1, 0)]),
+        shown_lemmas: vec!["run".into()],
+        completed_initial_fetch: true,
+        skipped_invalid: 0,
+        cursor: 0,
+        list_scroll: 0,
+        detail_scroll: 0,
+        detail_max_scroll: 0,
+        narrow_focus: WorkbenchFocus::List,
+        has_more: false,
+        page_status: WorkbenchPageStatus::Idle,
+        active_page_job: None,
+    });
+    let mut ui = UiState::default();
+    let (wb_rows, _) = render_with_ui(&mut app, &mut ui, 110, 20);
+    let strip = ui.hit_map.translate_workbench_strip.expect("strip rect");
+    let strip_row = &wb_rows[usize::from(strip.y)];
+    let div_row = &wb_rows[usize::from(strip.y - 1)];
+    assert!(strip_row.contains("1 vocabulary entries"));
+    assert!(strip_row.contains("v Open"));
+    assert!(div_row.contains("───"));
 }

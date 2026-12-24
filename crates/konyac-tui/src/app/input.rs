@@ -1,22 +1,39 @@
 use super::*;
-use crate::client::vocabd::ReviewRating;
+use crate::client::vocabd::{EntryStatus, ReviewRating};
 use crate::editor_layout::WrappedEditorLayout;
 use crate::keymap::KeySpec;
-use crate::ui::state::{HitMap, contains as rect_contains};
-use crate::vocab::{Request as VocabRequest, ReviewUiState, VocabModal};
+use crate::ui::state::{HitMap, ReviewClickAction, contains as rect_contains};
+use crate::vocab::{Mutation, Request as VocabRequest, ReviewUiState, VocabModal};
 use crossterm::event::{
     KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
+fn insert_tip_edit_text(edit: &mut TipPreviewEditState, text: &str) {
+    match edit.field {
+        TipEditField::Kind => {}
+        TipEditField::Title => {
+            let line = text.replace(['\r', '\n', '\t'], " ");
+            edit.title_cursor = insert_at_grapheme(&mut edit.title, edit.title_cursor, &line);
+        }
+        TipEditField::Content => {
+            let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+            edit.content_cursor =
+                insert_at_grapheme(&mut edit.content, edit.content_cursor, &normalized);
+            edit.preferred_col = None;
+        }
+    }
+}
+
 impl App {
     pub(super) fn insert_modal_text(&mut self, text: &str) -> bool {
         if let Some(Overlay::Vocab(modal)) = &mut self.overlay {
-            if self.vocab.pending_mutation.is_none()
-                && self.vocab.retry_mutation.is_none()
-                && let Some(form) = modal.form_mut()
-            {
-                form.fields[form.selected].insert(text);
+            if self.vocab.pending_mutation.is_none() && self.vocab.retry_mutation.is_none() {
+                if let Some(form) = modal.form_mut() {
+                    form.fields[form.selected].insert(text);
+                } else if let Some(edit) = modal.tip_editor_mut() {
+                    insert_tip_edit_text(edit, text);
+                }
             }
             return true;
         }
@@ -26,20 +43,7 @@ impl App {
                 ..
             } = state.as_mut()
         {
-            match edit.field {
-                TipEditField::Kind => {}
-                TipEditField::Title => {
-                    let line = text.replace(['\r', '\n', '\t'], " ");
-                    edit.title_cursor =
-                        insert_at_grapheme(&mut edit.title, edit.title_cursor, &line);
-                }
-                TipEditField::Content => {
-                    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-                    edit.content_cursor =
-                        insert_at_grapheme(&mut edit.content, edit.content_cursor, &normalized);
-                    edit.preferred_col = None;
-                }
-            }
+            insert_tip_edit_text(edit, text);
             return true;
         }
         let (value, cursor, separator) = match &mut self.overlay {
@@ -229,6 +233,21 @@ impl App {
                 self.pending_g = false;
 
                 if self.overlay.is_some() {
+                    if hit_map
+                        .overlay_rect
+                        .is_some_and(|r| !rect_contains(r, col, row))
+                    {
+                        return self.handle_escape();
+                    }
+                    if hit_map
+                        .overlay_input
+                        .is_some_and(|r| rect_contains(r, col, row))
+                        && let Some(Overlay::History(hist)) = &mut self.overlay
+                        && !hist.confirm_clear
+                    {
+                        hist.filter_active = true;
+                        return Vec::new();
+                    }
                     if let Some(list_hit) = hit_map.overlay_list
                         && let Some(target_idx) = list_hit.hit_row(col, row)
                     {
@@ -237,18 +256,36 @@ impl App {
                                 if let Some(ref mut wb) = self.workbench_cache
                                     && target_idx < wb.rows.len()
                                 {
+                                    let on_checkbox = col < list_hit.rect.x.saturating_add(5);
+                                    let same_row = target_idx == wb.cursor;
                                     wb.cursor = target_idx;
                                     wb.detail_scroll = 0;
+                                    if on_checkbox || same_row {
+                                        wb.rows[target_idx].selected =
+                                            !wb.rows[target_idx].selected;
+                                    }
                                     return self.ensure_prefetch_window();
                                 }
                             }
                             Some(Overlay::History(_)) => {
-                                let filtered_len = {
+                                let (restore_entry, filtered_len) = {
                                     let Some(Overlay::History(hist)) = &self.overlay else {
                                         unreachable!()
                                     };
-                                    hist.matching_indices(self).len()
+                                    let indices = hist.matching_indices(self);
+                                    let restore = if !hist.filter_active
+                                        && target_idx == hist.cursor
+                                        && let Some(&real_idx) = indices.get(target_idx)
+                                    {
+                                        self.history.get(real_idx).cloned()
+                                    } else {
+                                        None
+                                    };
+                                    (restore, indices.len())
                                 };
+                                if let Some(entry) = restore_entry {
+                                    return self.restore_history_entry(entry);
+                                }
                                 if let Some(Overlay::History(hist)) = &mut self.overlay
                                     && target_idx < filtered_len
                                     && !hist.filter_active
@@ -258,7 +295,30 @@ impl App {
                                 }
                             }
                             Some(Overlay::CommandPalette(pal)) => {
-                                if pal.screen == PaletteScreen::TargetLang {
+                                let already_selected = if pal.screen == PaletteScreen::TargetLang {
+                                    target_idx < COMMON_LANGS.len() && pal.cursor == target_idx
+                                } else {
+                                    pal.cursor == target_idx
+                                };
+                                if already_selected {
+                                    let enter_ev =
+                                        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+                                    let enter_spec =
+                                        KeySpec::new(KeyCode::Enter, KeyModifiers::NONE);
+                                    let Some(Overlay::CommandPalette(owned_pal)) =
+                                        self.overlay.take()
+                                    else {
+                                        unreachable!()
+                                    };
+                                    let mut matched = true;
+                                    return self.handle_palette_key(
+                                        owned_pal,
+                                        enter_spec,
+                                        enter_ev,
+                                        false,
+                                        &mut matched,
+                                    );
+                                } else if pal.screen == PaletteScreen::TargetLang {
                                     if target_idx < COMMON_LANGS.len() {
                                         pal.cursor = target_idx;
                                     }
@@ -317,6 +377,11 @@ impl App {
                             && rect_contains(r, col, row)
                         {
                             self.set_mode(Mode::Insert);
+                        } else if let Some(r) = hit_map.translate_workbench_strip
+                            && rect_contains(r, col, row)
+                        {
+                            self.set_mode(Mode::Normal);
+                            return self.open_vocab_workbench();
                         } else if let Some(r) = hit_map.translate_output
                             && rect_contains(r, col, row)
                         {
@@ -332,6 +397,19 @@ impl App {
                             && rect_contains(r, col, row)
                         {
                             self.set_mode(Mode::Normal);
+                            if let Some(body) = hit_map.followup_turns_body
+                                && rect_contains(body, col, row)
+                            {
+                                let doc_row = usize::from(hit_map.followup_scroll)
+                                    + usize::from(row.saturating_sub(body.y));
+                                if let Some(idx) =
+                                    self.followup_session().turn_ranges.iter().position(
+                                        |&(start, end)| doc_row >= start && doc_row <= end,
+                                    )
+                                {
+                                    self.followup_session_mut().selected = idx;
+                                }
+                            }
                         }
                     }
                     View::Wordbook => {
@@ -360,6 +438,65 @@ impl App {
                         }
                     }
                     View::Review => {
+                        for &(rect, action) in &hit_map.review_actions {
+                            if rect_contains(rect, col, row) {
+                                return match action {
+                                    ReviewClickAction::Reveal
+                                        if matches!(self.vocab.review, ReviewUiState::Hidden)
+                                            && self.vocab.due.is_some() =>
+                                    {
+                                        self.vocab.review = ReviewUiState::Revealed;
+                                        Vec::new()
+                                    }
+                                    ReviewClickAction::Master | ReviewClickAction::Suspend => {
+                                        if matches!(
+                                            self.vocab.review,
+                                            ReviewUiState::FailedRetry(..)
+                                        ) {
+                                            self.set_toast(
+                                                ToastKind::Warning,
+                                                "Retry the current rating first",
+                                            );
+                                            Vec::new()
+                                        } else if let Some(entry) = self.current_vocab_entry() {
+                                            let status = if action == ReviewClickAction::Master {
+                                                EntryStatus::Mastered
+                                            } else {
+                                                EntryStatus::Suspended
+                                            };
+                                            self.start_vocab_mutation(Mutation::toggle_status(
+                                                entry, status,
+                                            ))
+                                        } else {
+                                            Vec::new()
+                                        }
+                                    }
+                                    ReviewClickAction::Retry
+                                        if matches!(
+                                            self.vocab.review,
+                                            ReviewUiState::FailedRetry(..)
+                                        ) =>
+                                    {
+                                        if self.has_pending_save()
+                                            || (self.vocabd_online && !self.vocabd_writable)
+                                        {
+                                            self.set_toast(
+                                                ToastKind::Warning,
+                                                "Wait for pending saves or refresh the vocabd handshake",
+                                            );
+                                            Vec::new()
+                                        } else {
+                                            self.vocab
+                                                .retry_rating()
+                                                .map(Self::vocab_action)
+                                                .into_iter()
+                                                .collect()
+                                        }
+                                    }
+                                    _ => Vec::new(),
+                                };
+                            }
+                        }
                         if matches!(self.vocab.review, ReviewUiState::Hidden)
                             && self.vocab.due.is_some()
                             && hit_map
@@ -509,6 +646,17 @@ impl App {
                 match self.view {
                     View::Translate => {
                         if hit_map
+                            .translate_source
+                            .is_some_and(|r| rect_contains(r, col, row))
+                        {
+                            self.source_scroll = if down {
+                                self.source_scroll
+                                    .saturating_add(delta)
+                                    .min(self.source_max_scroll)
+                            } else {
+                                self.source_scroll.saturating_sub(delta)
+                            };
+                        } else if hit_map
                             .translate_output
                             .is_none_or(|r| rect_contains(r, col, row))
                         {
@@ -1102,7 +1250,9 @@ impl App {
                 self.overlay = Some(Overlay::Help { scroll });
                 Vec::new()
             }
-            Overlay::Vocab(modal) => self.handle_vocab_modal_key(*modal, spec, raw, is_repeat),
+            Overlay::Vocab(modal) => {
+                self.handle_vocab_modal_key(*modal, spec, raw, is_repeat, matched)
+            }
         };
         self.dispatching_overlay = prev_dispatch;
         actions

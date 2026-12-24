@@ -3,6 +3,7 @@ use crate::editor_layout::WrappedEditorLayout;
 use crate::markdown::{render_markdown, wrap_plain_text};
 use crate::ui::state::{EditorLayoutCache, FollowupTurnCache, UiState};
 use crate::ui::theme::Theme;
+use crate::ui::widgets::empty::render_empty_state;
 use crate::ui::widgets::panel::{card_block, card_h_pad, pad_card_inner, render_scrollbar};
 use crate::ui::{anchored_viewport_skip, icons_for, truncate_to_width};
 use ratatui::Frame;
@@ -85,7 +86,7 @@ fn render_context_strip(frame: &mut Frame, area: Rect, app: &App, theme: &Theme)
         .lines()
         .next()
         .unwrap_or("");
-    let raw = if let Some(entry) = app.word_followup_entry() {
+    let summary = if let Some(entry) = app.word_followup_entry() {
         let gloss = entry
             .senses
             .iter()
@@ -93,19 +94,33 @@ fn render_context_strip(frame: &mut Frame, area: Rect, app: &App, theme: &Theme)
             .collect::<Vec<_>>()
             .join("; ");
         format!(
-            " {}Context: {} ({} {} {}) · {gloss}",
-            icons.context, entry.lemma, entry.source_lang, icons.arrow, entry.target_lang
+            "{} ({} {} {}) · {gloss}",
+            entry.lemma, entry.source_lang, icons.arrow, entry.target_lang
         )
     } else if trans.trim().is_empty() {
-        format!(" {}Context: {src}", icons.context)
+        src
     } else {
-        format!(" {}Context: {src} {} {trans}", icons.context, icons.arrow)
+        format!("{src} {} {trans}", icons.arrow)
     };
-    let clipped = truncate_to_width(&raw, area.width as usize);
-    frame.render_widget(
-        Paragraph::new(Span::styled(clipped, Style::default().fg(theme.text_muted))),
-        area,
-    );
+    let head = format!(" {}Context", icons.context);
+    let sep = " · ";
+    let head_w = unicode_width::UnicodeWidthStr::width(head.as_str());
+    let sep_w = unicode_width::UnicodeWidthStr::width(sep);
+    let avail = usize::from(area.width);
+    let line = if head_w + sep_w < avail {
+        let clipped = truncate_to_width(&summary, avail - head_w - sep_w);
+        Line::from(vec![
+            Span::styled(head, Style::default().fg(theme.accent)),
+            Span::styled(sep, Style::default().fg(theme.text_dim)),
+            Span::styled(clipped, Style::default().fg(theme.text_secondary)),
+        ])
+    } else {
+        Line::styled(
+            truncate_to_width(&head, avail),
+            Style::default().fg(theme.accent),
+        )
+    };
+    frame.render_widget(Paragraph::new(line), area);
 }
 
 fn render_turns_card(
@@ -133,6 +148,7 @@ fn render_turns_card(
     if area.width == 0 || area.height == 0 {
         return;
     }
+    ui.hit_map.followup_turns_body = Some(area);
 
     let for_word = app.word_followup_entry().is_some();
     let session = app.followup_session();
@@ -143,12 +159,11 @@ fn render_turns_card(
         ui.followup_render_cache.turn_ranges.clear();
         ui.metrics.followup_turn_ranges.clear();
         ui.metrics.followup_max_scroll = 0;
-        frame.render_widget(
-            Paragraph::new(Line::styled(
-                "Ask about grammar, vocabulary nuances, mnemonics, or alternative phrasings...",
-                Style::default().fg(theme.text_muted),
-            )),
+        render_empty_state(
+            frame,
             area,
+            "Ask about grammar, vocabulary nuances, mnemonics, or alternative phrasings...".into(),
+            theme.text_muted,
         );
         return;
     }
@@ -202,6 +217,7 @@ fn render_turns_card(
     } else {
         session.scroll.min(max_scroll)
     };
+    ui.hit_map.followup_scroll = scroll;
 
     let top = usize::from(scroll);
     let bottom = (top + usize::from(area.height)).min(total_lines);
@@ -219,19 +235,23 @@ fn render_turns_card(
                 visible.push(Line::default());
                 continue;
             }
+            let ascii = icons.mode == crate::config::IconMode::Ascii;
             let bar = match (selected, row == start, res_focused) {
                 (false, _, _) => Span::raw("  "),
                 (true, true, true) => Span::styled(
-                    "▎ ",
+                    if ascii { "> " } else { "▎ " },
                     Style::default()
                         .fg(theme.accent)
                         .add_modifier(Modifier::BOLD),
                 ),
                 (true, true, false) => Span::styled(
-                    format!("{} ", icons.caret),
-                    Style::default().fg(theme.accent),
+                    if ascii { "> " } else { "▎ " },
+                    Style::default().fg(theme.text_muted),
                 ),
-                (true, false, _) => Span::styled("│ ", Style::default().fg(theme.text_muted)),
+                (true, false, _) => Span::styled(
+                    if ascii { "| " } else { "│ " },
+                    Style::default().fg(theme.text_muted),
+                ),
             };
             let mut line = ui.followup_render_cache.turns[idx].text.lines[row - start].clone();
             if row + 1 == end && !turn.complete && turn.error.is_none() {
@@ -257,17 +277,23 @@ fn render_turns_card(
 }
 
 fn render_turn_body(turn: &FollowupTurn, width: u16, theme: &Theme) -> Text<'static> {
-    let mut lines: Vec<_> = wrap_plain_text(
-        &format!("Q: {}", turn.question),
-        width.saturating_sub(2).max(1),
-    )
-    .into_iter()
-    .map(Line::raw)
-    .collect();
-    if let Some(question) = lines.first_mut().and_then(|line| line.spans.first_mut()) {
-        question.style = Style::default()
-            .fg(theme.accent)
-            .add_modifier(Modifier::BOLD);
+    let q_style = Style::default()
+        .fg(theme.accent)
+        .add_modifier(Modifier::BOLD);
+    let mut lines: Vec<Line<'static>> =
+        wrap_plain_text(&turn.question, width.saturating_sub(5).max(1))
+            .into_iter()
+            .enumerate()
+            .map(|(idx, part)| {
+                let prefix = if idx == 0 { "Q: " } else { "   " };
+                Line::from(vec![
+                    Span::styled(prefix, q_style),
+                    Span::styled(part, q_style),
+                ])
+            })
+            .collect();
+    if lines.is_empty() {
+        lines.push(Line::from(Span::styled("Q: ", q_style)));
     }
     let answer = render_markdown(&turn.answer, width.saturating_sub(5).max(1), theme.accent);
     for (idx, mut line) in answer.lines.into_iter().enumerate() {

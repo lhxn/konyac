@@ -217,8 +217,17 @@ pub fn modal_hints_for(app: &App, spinner: &str) -> Vec<(String, &'static str)> 
                 vec![("Enter".into(), "Retry"), ("Esc".into(), "Cancel")]
             } else {
                 let mut hints = match modal.as_ref() {
-                    VocabModal::EditEntry { .. } | VocabModal::TipForm { .. } => {
+                    VocabModal::EditEntry { .. } => {
                         vec![("Tab".into(), "Field"), ("Enter".into(), "Save")]
+                    }
+                    VocabModal::TipForm { form, .. } => {
+                        let mut h = match form.field {
+                            crate::app::TipEditField::Kind => vec![("←/→".into(), "Kind")],
+                            crate::app::TipEditField::Title => Vec::new(),
+                            crate::app::TipEditField::Content => vec![("Enter".into(), "Newline")],
+                        };
+                        h.extend([("Tab".into(), "Field"), ("Ctrl+S".into(), "Save")]);
+                        h
                     }
                     VocabModal::ConfirmDeleteSense { .. } => {
                         vec![("↑/↓".into(), "Sense"), ("Enter".into(), "Delete")]
@@ -315,7 +324,7 @@ pub fn help_groups_for(app: &App) -> HelpLayout {
         return HelpLayout::Vocab { groups };
     }
 
-    let nav_items = vec![
+    let mut nav_items = vec![
         (
             "Tab / Shift+Tab".into(),
             "Switch Translate / Wordbook / Review",
@@ -332,6 +341,9 @@ pub fn help_groups_for(app: &App) -> HelpLayout {
             "Half-page scroll",
         ),
     ];
+    if app.popup_mode {
+        nav_items.push(("Ctrl+Tab / h/l / 1..9".into(), "Switch popup sessions"));
+    }
 
     let mut newline = ins.newline.to_string();
     if kb.insert_alias_available(KeySpec::ctrl('j')) {
@@ -367,10 +379,15 @@ pub fn help_groups_for(app: &App) -> HelpLayout {
         (tr.enter_followup.to_string(), "Ask follow-up Q&A"),
         (fu.distill_tip.to_string(), "Distill tip (Follow-up)"),
     ];
+    let quit_label = if app.popup_mode {
+        "Close session / quit"
+    } else {
+        "Quit from Translate Normal"
+    };
     let sys_items = vec![
         (tr.command_palette.to_string(), "Open command menu"),
         ("?".into(), "Toggle Help"),
-        (tr.quit.to_string(), "Quit from Translate Normal"),
+        (tr.quit.to_string(), quit_label),
         (fu.quit.to_string(), "Quit from Follow-up Normal"),
     ];
 

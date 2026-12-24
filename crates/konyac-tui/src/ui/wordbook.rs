@@ -19,7 +19,9 @@ use unicode_width::UnicodeWidthStr;
 
 pub fn render(frame: &mut Frame, area: Rect, app: &App, ui: &mut UiState, theme: &Theme) {
     let [list, detail] = if area.width >= 90 {
-        Layout::horizontal([Constraint::Percentage(38), Constraint::Percentage(62)]).areas(area)
+        Layout::horizontal([Constraint::Percentage(38), Constraint::Percentage(62)])
+            .spacing(1)
+            .areas(area)
     } else {
         Layout::vertical([Constraint::Percentage(38), Constraint::Percentage(62)]).areas(area)
     };
@@ -105,7 +107,7 @@ fn render_list(frame: &mut Frame, area: Rect, app: &App, ui: &mut UiState, theme
             (format!("{spinner} Loading entries…"), theme.warning)
         } else if !app.vocabd_online {
             (
-                format!("{} konyac-vocabd offline · [r] Refresh", icons.offline),
+                format!("{} konyac-vocabd offline · r Refresh", icons.offline),
                 theme.error,
             )
         } else if !state.supported {
@@ -195,10 +197,16 @@ fn render_list(frame: &mut Frame, area: Rect, app: &App, ui: &mut UiState, theme
     for (index, line) in lines.iter_mut().enumerate() {
         let selected = view.first + index == state.selected;
         let prefix = if selected {
+            let mark = if icons.mode == crate::config::IconMode::Ascii {
+                icons.caret
+            } else {
+                super::widgets::tabs::bar_glyph(icons)
+            };
             Span::styled(
-                format!("{} ", icons.caret),
+                format!("{mark} "),
                 Style::default()
                     .fg(theme.accent)
+                    .bg(theme.selection_bg)
                     .add_modifier(Modifier::BOLD),
             )
         } else {
@@ -206,10 +214,10 @@ fn render_list(frame: &mut Frame, area: Rect, app: &App, ui: &mut UiState, theme
         };
         line.spans.insert(0, prefix);
         if selected {
-            line.spans[1].style = Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD);
-            line.spans[2].style = Style::default().fg(theme.text_secondary);
+            line.spans[1].style = theme.selection_style();
+            line.spans[2].style = Style::default()
+                .fg(theme.text_secondary)
+                .bg(theme.selection_bg);
             line.style = Style::default().bg(theme.selection_bg);
         }
     }

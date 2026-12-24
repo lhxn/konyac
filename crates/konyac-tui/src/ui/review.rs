@@ -1,6 +1,6 @@
 use super::card::format_heading;
 use super::icons_for;
-use super::state::UiState;
+use super::state::{ReviewClickAction, UiState};
 use super::theme::Theme;
 use super::truncate_to_width;
 use super::widgets::empty::render_empty_state;
@@ -12,10 +12,10 @@ use crate::app::App;
 use crate::client::vocabd::RatingPreviews;
 use crate::vocab::ReviewUiState;
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Wrap};
+use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
 pub fn render(frame: &mut Frame, workspace: Rect, app: &App, ui: &mut UiState, theme: &Theme) {
@@ -49,7 +49,11 @@ pub fn render(frame: &mut Frame, workspace: Rect, app: &App, ui: &mut UiState, t
     let fits = |columns| {
         ratings.as_ref().is_none_or(|ratings| {
             ratings.chunks(columns).all(|row| {
-                row.iter().map(Span::width).sum::<usize>() + 2 * (row.len() - 1)
+                row.iter()
+                    .flat_map(|spans| spans.iter())
+                    .map(Span::width)
+                    .sum::<usize>()
+                    + 2 * (row.len() - 1)
                     <= usize::from(inner.width)
             })
         })
@@ -103,7 +107,13 @@ pub fn render(frame: &mut Frame, workspace: Rect, app: &App, ui: &mut UiState, t
                 ));
             }
             ui.metrics.vocab_review_max_scroll = 0;
-            render_lines(frame, body, &front, 0);
+            let top_pad = body.height.saturating_sub(front.len() as u16) / 2;
+            let centered = Rect {
+                y: body.y.saturating_add(top_pad),
+                height: body.height.saturating_sub(top_pad),
+                ..body
+            };
+            frame.render_widget(Paragraph::new(front).alignment(Alignment::Center), centered);
         } else {
             let cache = ensure_detail_cache(
                 &mut ui.review_detail_cache,
@@ -135,7 +145,7 @@ pub fn render(frame: &mut Frame, workspace: Rect, app: &App, ui: &mut UiState, t
             (format!("{spinner} Loading due cards…"), theme.warning)
         } else if !app.vocabd_online {
             (
-                format!("{} konyac-vocabd offline · [r] Refresh", icons.offline),
+                format!("{} konyac-vocabd offline · r Refresh", icons.offline),
                 theme.error,
             )
         } else if !state.supported {
@@ -152,30 +162,32 @@ pub fn render(frame: &mut Frame, workspace: Rect, app: &App, ui: &mut UiState, t
     match &state.review {
         ReviewUiState::Empty => {}
         ReviewUiState::Hidden => {
-            let hidden = Line::from(vec![
-                Span::styled(
-                    "[Space]",
-                    Style::default()
-                        .fg(theme.accent)
-                        .add_modifier(Modifier::BOLD),
+            let items = [
+                (
+                    "Space",
+                    " Reveal Answer",
+                    theme.accent,
+                    theme.text,
+                    ReviewClickAction::Reveal,
                 ),
-                Span::styled(" Reveal Answer  ", Style::default().fg(theme.text)),
-                Span::styled(
-                    "[m]",
-                    Style::default()
-                        .fg(theme.success)
-                        .add_modifier(Modifier::BOLD),
+                (
+                    "m",
+                    " Master",
+                    theme.success,
+                    theme.text_secondary,
+                    ReviewClickAction::Master,
                 ),
-                Span::styled(" Master  ", Style::default().fg(theme.text_secondary)),
-                Span::styled(
-                    "[S]",
-                    Style::default()
-                        .fg(theme.warning)
-                        .add_modifier(Modifier::BOLD),
+                (
+                    "S",
+                    " Suspend",
+                    theme.warning,
+                    theme.text_secondary,
+                    ReviewClickAction::Suspend,
                 ),
-                Span::styled(" Suspend", Style::default().fg(theme.text_secondary)),
-            ]);
-            frame.render_widget(Paragraph::new(hidden).wrap(Wrap { trim: true }), actions);
+            ];
+            let (lines, hits) = action_lines(&items, actions);
+            ui.hit_map.review_actions = hits;
+            frame.render_widget(Paragraph::new(lines), actions);
         }
         ReviewUiState::Revealed => {
             if let Some(ratings) = ratings {
@@ -189,17 +201,25 @@ pub fn render(frame: &mut Frame, workspace: Rect, app: &App, ui: &mut UiState, t
             actions,
         ),
         ReviewUiState::FailedRetry(_, error) => {
+            let retry_line = Line::from(vec![
+                Span::styled(icons.err, Style::default().fg(theme.error)),
+                Span::styled(
+                    "Enter/R",
+                    Style::default()
+                        .fg(theme.error)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(" Retry", Style::default().fg(theme.text)),
+            ]);
+            let retry_w = (retry_line.width() as u16).min(actions.width);
+            if actions.height > 0 && retry_w > 0 {
+                ui.hit_map.review_actions.push((
+                    Rect::new(actions.x, actions.y, retry_w, 1),
+                    ReviewClickAction::Retry,
+                ));
+            }
             let lines = vec![
-                Line::from(vec![
-                    Span::styled(icons.err, Style::default().fg(theme.error)),
-                    Span::styled(
-                        "[Enter/R]",
-                        Style::default()
-                            .fg(theme.error)
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                    Span::styled(" Retry", Style::default().fg(theme.text)),
-                ]),
+                retry_line,
                 Line::styled(
                     truncate_to_width(error, usize::from(actions.width)),
                     Style::default().fg(theme.error),
@@ -210,23 +230,82 @@ pub fn render(frame: &mut Frame, workspace: Rect, app: &App, ui: &mut UiState, t
     }
 }
 
-fn rating_labels(previews: &RatingPreviews, theme: &Theme) -> [Span<'static>; 4] {
+fn format_interval_days(days: u32) -> String {
+    if days == 0 {
+        "<1d".to_string()
+    } else {
+        format!("{days}d")
+    }
+}
+
+fn action_lines(
+    items: &[(
+        &'static str,
+        &'static str,
+        ratatui::style::Color,
+        ratatui::style::Color,
+        ReviewClickAction,
+    )],
+    actions_area: Rect,
+) -> (Vec<Line<'static>>, Vec<(Rect, ReviewClickAction)>) {
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    let mut hits: Vec<(Rect, ReviewClickAction)> = Vec::new();
+    let mut cur_spans: Vec<Span<'static>> = Vec::new();
+    let mut x_cursor = 0usize;
+    let mut row_idx = 0u16;
+    let max_w = usize::from(actions_area.width);
+
+    for &(key, label, key_color, label_color, action) in items {
+        let item_w = key.width() + label.width();
+        let sep_w = if cur_spans.is_empty() { 0 } else { 2 };
+        if !cur_spans.is_empty() && x_cursor + sep_w + item_w > max_w {
+            lines.push(Line::from(std::mem::take(&mut cur_spans)));
+            x_cursor = 0;
+            row_idx = row_idx.saturating_add(1);
+        } else if sep_w > 0 {
+            cur_spans.push(Span::raw("  "));
+            x_cursor += sep_w;
+        }
+        let y = actions_area.y.saturating_add(row_idx);
+        let x = actions_area.x.saturating_add(x_cursor as u16);
+        if y < actions_area.bottom() && x < actions_area.right() {
+            let clamped_w = (item_w as u16).min(actions_area.right().saturating_sub(x));
+            hits.push((Rect::new(x, y, clamped_w, 1), action));
+        }
+        cur_spans.push(Span::styled(
+            key,
+            Style::default().fg(key_color).add_modifier(Modifier::BOLD),
+        ));
+        cur_spans.push(Span::styled(label, Style::default().fg(label_color)));
+        x_cursor += item_w;
+    }
+    if !cur_spans.is_empty() {
+        lines.push(Line::from(cur_spans));
+    }
+    (lines, hits)
+}
+
+fn rating_labels(previews: &RatingPreviews, theme: &Theme) -> [Vec<Span<'static>>; 4] {
     [
-        ("[1] Again", previews.again.interval_days, theme.error),
-        ("[2] Hard", previews.hard.interval_days, theme.warning),
-        ("[3] Good", previews.good.interval_days, theme.success),
-        ("[4] Easy", previews.easy.interval_days, theme.info),
+        ("1", " Again", previews.again.interval_days, theme.error),
+        ("2", " Hard", previews.hard.interval_days, theme.warning),
+        ("3", " Good", previews.good.interval_days, theme.success),
+        ("4", " Easy", previews.easy.interval_days, theme.info),
     ]
-    .map(|(rating, days, color)| {
-        Span::styled(
-            format!("{rating} ({days}d)"),
-            Style::default().fg(color).add_modifier(Modifier::BOLD),
-        )
+    .map(|(key, label, days, color)| {
+        vec![
+            Span::styled(key, Style::default().fg(color).add_modifier(Modifier::BOLD)),
+            Span::styled(label, Style::default().fg(color)),
+            Span::styled(
+                format!(" ({})", format_interval_days(days)),
+                Style::default().fg(theme.text_muted),
+            ),
+        ]
     })
 }
 
 fn rating_lines(
-    ratings: &[Span<'static>; 4],
+    ratings: &[Vec<Span<'static>>; 4],
     columns: usize,
     actions_area: Rect,
 ) -> (Vec<Line<'static>>, Vec<(Rect, u8)>) {
@@ -243,7 +322,7 @@ fn rating_lines(
                     spans.push(Span::raw("  "));
                     x_cursor += 2;
                 }
-                let w = rating.content.width();
+                let w: usize = rating.iter().map(Span::width).sum();
                 let y = actions_area.y.saturating_add(row_idx as u16);
                 let x = actions_area.x.saturating_add(x_cursor as u16);
                 if y < actions_area.bottom() && x < actions_area.right() {
@@ -252,7 +331,7 @@ fn rating_lines(
                 }
                 rating_num += 1;
                 x_cursor += w;
-                spans.push(rating.clone());
+                spans.extend(rating.iter().cloned());
             }
             Line::from(spans)
         })
@@ -328,7 +407,7 @@ mod tests {
                 .iter()
                 .map(|cell| cell.symbol())
                 .collect::<String>();
-            for label in ["[1] Again", "[2] Hard", "[3] Good", "[4] Easy"] {
+            for label in ["1 Again", "2 Hard", "3 Good", "4 Easy"] {
                 assert!(rendered.contains(label), "{width} columns: {label}");
             }
         }

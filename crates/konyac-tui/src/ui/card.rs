@@ -102,7 +102,7 @@ fn format_senses(card: &VocabCardOutput, width: u16, theme: &Theme) -> Vec<Line<
         if !sense.collocations.is_empty() {
             lines.extend(indented(
                 vec![
-                    Span::styled("Collocations: ", bold(Color::Blue)),
+                    Span::styled("Collocations: ", bold(theme.info)),
                     Span::raw(sense.collocations.join(" · ")),
                 ],
                 width,
@@ -199,7 +199,7 @@ pub fn format_entry_detail(
                     "{}Review: {:?} · {} reps · {} lapses{due}",
                     icons.review, review.state, review.reps, review.lapses
                 ),
-                Style::default().fg(Color::Blue),
+                Style::default().fg(theme.info),
             )],
             usize::from(width),
             "",
@@ -241,15 +241,20 @@ fn tips_section(
         "",
     ));
     for (index, tip) in tips.iter().enumerate() {
+        if index > 0 {
+            lines.push(Line::default());
+        }
         let mut heading = vec![Span::styled(
             format!("[{}]", tip.kind.as_str()),
             Style::default().fg(theme.tip_badge),
         )];
         if selected == Some(index) {
-            heading.insert(
-                0,
-                Span::styled(format!("{} ", icons.caret), bold(theme.tip_badge)),
-            );
+            let mark = if icons.mode == crate::config::IconMode::Ascii {
+                "> "
+            } else {
+                "▎ "
+            };
+            heading.insert(0, Span::styled(mark, bold(theme.tip_badge)));
         }
         if let Some(title) = tip.title.as_deref().filter(|title| !title.is_empty()) {
             heading.push(Span::styled(format!(" {title}"), bold(theme.text)));
@@ -316,7 +321,7 @@ mod tests {
         );
         assert_eq!(lines[4].spans[1].style, bold(Color::Yellow));
         assert_eq!(lines[4].spans[2].style.fg, Some(Color::Gray));
-        assert_eq!(lines[5].spans[1].style, bold(Color::Blue));
+        assert_eq!(lines[5].spans[1].style, bold(theme.info));
         assert_eq!(lines[5].spans[2].content, "run fast · run a mile");
         assert_eq!(lines[7].spans[0].content, "   ");
         assert_eq!(lines[7].spans[1].content, "•");

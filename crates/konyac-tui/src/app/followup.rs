@@ -60,7 +60,20 @@ impl App {
             || (spec == KeySpec::new(KeyCode::Down, KeyModifiers::NONE)
                 && self.config.keybindings.followup_alias_available(spec))
         {
-            if !self.followup_session().turns.is_empty()
+            let vh = usize::from(self.followup_session().viewport_height.max(1));
+            let scroll = usize::from(self.followup_session().scroll);
+            let turn_extends_below = self
+                .followup_session()
+                .turn_ranges
+                .get(self.followup_session().selected)
+                .is_some_and(|&(_, end)| end > scroll + vh);
+            if turn_extends_below {
+                self.followup_session_mut().scroll = self
+                    .followup_session()
+                    .scroll
+                    .saturating_add(1)
+                    .min(self.followup_session().max_scroll);
+            } else if !self.followup_session().turns.is_empty()
                 && self.followup_session().selected + 1 < self.followup_session().turns.len()
             {
                 self.followup_session_mut().selected += 1;
@@ -80,7 +93,16 @@ impl App {
             || (spec == KeySpec::new(KeyCode::Up, KeyModifiers::NONE)
                 && self.config.keybindings.followup_alias_available(spec))
         {
-            if self.followup_session().selected > 0 {
+            let scroll = usize::from(self.followup_session().scroll);
+            let turn_extends_above = self
+                .followup_session()
+                .turn_ranges
+                .get(self.followup_session().selected)
+                .is_some_and(|&(start, _)| start < scroll);
+            if turn_extends_above {
+                self.followup_session_mut().scroll =
+                    self.followup_session().scroll.saturating_sub(1);
+            } else if self.followup_session().selected > 0 {
                 self.followup_session_mut().selected -= 1;
                 self.ensure_selected_turn_visible();
             } else {
@@ -88,6 +110,25 @@ impl App {
                     self.followup_session().scroll.saturating_sub(1);
             }
             self.followup_session_mut().follow_tail = false;
+            return Vec::new();
+        }
+        if spec == KeySpec::char(']') && self.config.keybindings.followup_alias_available(spec) {
+            if !self.followup_session().turns.is_empty()
+                && self.followup_session().selected + 1 < self.followup_session().turns.len()
+            {
+                self.followup_session_mut().selected += 1;
+                self.ensure_selected_turn_visible();
+                self.followup_session_mut().follow_tail =
+                    self.followup_session().scroll >= self.followup_session().max_scroll;
+            }
+            return Vec::new();
+        }
+        if spec == KeySpec::char('[') && self.config.keybindings.followup_alias_available(spec) {
+            if self.followup_session().selected > 0 {
+                self.followup_session_mut().selected -= 1;
+                self.ensure_selected_turn_visible();
+                self.followup_session_mut().follow_tail = false;
+            }
             return Vec::new();
         }
         if spec == kb.half_page_down
@@ -413,7 +454,7 @@ impl App {
         Vec::new()
     }
 
-    fn handle_tip_edit_key(
+    pub(super) fn handle_tip_edit_key(
         &mut self,
         edit: &mut TipPreviewEditState,
         spec: KeySpec,

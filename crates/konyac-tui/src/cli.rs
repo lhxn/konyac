@@ -4,7 +4,7 @@ use clap::Parser;
 use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
 
-const MAX_STDIN_BYTES: usize = 12 * 1024 * 1024;
+pub const MAX_STDIN_BYTES: usize = 12 * 1024 * 1024;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -28,6 +28,14 @@ pub struct Cli {
     /// Launch in popup mode
     #[arg(long)]
     pub popup: bool,
+
+    /// Accept selection sessions on a private Unix socket
+    #[arg(long, value_name = "PATH", requires = "popup", conflicts_with_all = ["vocab","review","output_file"])]
+    pub listen: Option<PathBuf>,
+
+    /// Send text to an existing popup without opening a terminal
+    #[arg(long, value_name = "PATH", conflicts_with_all = ["listen", "popup", "vocab","review","output_file","extra","target_lang","service","model","thinking"])]
+    pub send_selection: Option<PathBuf>,
 
     /// Write copied translation to file on copy-and-quit
     #[arg(long, value_name = "PATH")]

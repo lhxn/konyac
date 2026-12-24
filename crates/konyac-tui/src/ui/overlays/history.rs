@@ -1,4 +1,4 @@
-use crate::app::{App, HistoryOverlayState};
+use crate::app::{App, HistoryFocus, HistoryOverlayState};
 use crate::history::{HistoryEntry, format_relative_time, now_unix_secs};
 use crate::markdown::{render_markdown, wrap_plain_text};
 use crate::ui::hints::modal_hints_for;
@@ -8,9 +8,10 @@ use crate::ui::state::{DetailRenderCache, ListHitArea, UiState};
 use crate::ui::theme::Theme;
 use crate::ui::truncate_to_width;
 use crate::ui::visible_cached_lines;
+use crate::ui::widgets::empty::render_empty_state;
 use crate::ui::widgets::input::render_single_line_input;
 use crate::ui::widgets::modal::{render_modal_bottom, render_modal_frame};
-use crate::ui::widgets::panel::render_scrollbar;
+use crate::ui::widgets::panel::{render_divider, render_scrollbar};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -38,16 +39,33 @@ pub fn render(
             filtered.len()
         )
     };
-    let (popup, body_all, hint_area) =
-        render_modal_frame(frame, area, 88, 84, 40, 12, &title, theme.accent, icons);
+    let (popup, body_all, hint_area) = render_modal_frame(
+        frame,
+        area,
+        88,
+        84,
+        40,
+        12,
+        &title,
+        theme.accent,
+        icons,
+        theme,
+    );
+    ui.hit_map.overlay_rect = Some(popup);
 
-    let hints = modal_hints_for(app, icons.spinner(app.spinner_tick));
+    let wide = body_all.width >= 72;
+    ui.metrics.history_wide = wide;
+    let mut hints = Vec::new();
+    if !wide && !hist.filter_active && !hist.confirm_clear {
+        hints.push(("Tab".into(), "Pane"));
+    }
+    hints.extend(modal_hints_for(app, icons.spinner(app.spinner_tick)));
     render_modal_bottom(frame, app, hint_area, &hints, theme);
 
     if body_all.height < 3 {
         return;
     }
-    let (search_area, body) = if body_all.height >= 5 {
+    let (search_area, search_div, body) = if body_all.height >= 5 {
         let vsplit = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
@@ -56,15 +74,21 @@ pub fn render(
                 Constraint::Min(1),
             ])
             .split(body_all);
-        (vsplit[0], vsplit[2])
+        (vsplit[0], Some(vsplit[1]), vsplit[2])
     } else {
         let vsplit = Layout::default()
             .direction(Direction::Vertical)
             .constraints([Constraint::Length(1), Constraint::Min(1)])
             .split(body_all);
-        (vsplit[0], vsplit[1])
+        (vsplit[0], None, vsplit[1])
     };
+    if let Some(div) = search_div {
+        render_divider(frame, div, theme, icons);
+    }
 
+    if !hist.confirm_clear {
+        ui.hit_map.overlay_input = Some(search_area);
+    }
     if hist.filter_active {
         render_single_line_input(
             frame,
@@ -113,15 +137,12 @@ pub fn render(
         } else {
             "No history entries match your search filter."
         };
-        frame.render_widget(
-            Paragraph::new(Span::styled(msg, Style::default().fg(theme.text_muted))),
-            body,
-        );
+        render_empty_state(frame, body, msg.into(), theme.text_muted);
         return;
     }
 
     let cursor = hist.cursor.min(filtered.len() - 1);
-    if body.width >= 72 {
+    if wide {
         let cols = Layout::default()
             .direction(Direction::Horizontal)
             .constraints([
@@ -155,17 +176,25 @@ pub fn render(
             frame, cols[2], popup, hist, cursor, &filtered, app, ui, icons, theme,
         );
     } else {
-        render_history_list(
-            frame,
-            body,
-            hist.scroll,
-            cursor,
-            &filtered,
-            &app.history,
-            ui,
-            theme,
-            icons,
-        );
+        match hist.narrow_focus {
+            HistoryFocus::List => render_history_list(
+                frame,
+                body,
+                hist.scroll,
+                cursor,
+                &filtered,
+                &app.history,
+                ui,
+                theme,
+                icons,
+            ),
+            HistoryFocus::Preview => {
+                ui.metrics.history_preview_viewport_height = body.height;
+                render_history_preview(
+                    frame, body, popup, hist, cursor, &filtered, app, ui, icons, theme,
+                );
+            }
+        }
     }
 }
 
@@ -202,16 +231,24 @@ fn render_history_list(
     for (pos, &real_idx) in filtered.iter().enumerate().skip(top).take(vh) {
         let entry = &history[real_idx];
         let is_cur = pos == cursor;
-        let mark = if is_cur { icons.caret } else { " " };
+        let mark = if is_cur {
+            if icons.mode == crate::config::IconMode::Ascii {
+                icons.caret
+            } else {
+                crate::ui::widgets::tabs::bar_glyph(icons)
+            }
+        } else {
+            " "
+        };
         let rel = format_relative_time(now, entry.timestamp_secs);
         let fu_tag = if entry.followup_turns.is_empty() {
             String::new()
         } else {
             format!(" · {}fu", entry.followup_turns.len())
         };
-        let right_meta = format!(" [{}{fu_tag} · {rel}]", entry.target_lang);
+        let right_meta = format!("  {}{fu_tag} · {rel}", entry.target_lang);
         let src_preview = if entry.source_text.trim().is_empty() {
-            "[Image]".to_string()
+            "(empty)".to_string()
         } else {
             entry
                 .source_text
@@ -226,10 +263,16 @@ fn render_history_list(
         let mid = truncate_to_width(&src_preview, budget);
         let pad = w.saturating_sub(prefix.width() + mid.width() + right_meta.width());
 
-        let style = if is_cur {
-            theme.selection_style()
+        let (prefix_style, style) = if is_cur {
+            (
+                Style::default()
+                    .fg(theme.accent)
+                    .bg(theme.selection_bg)
+                    .add_modifier(Modifier::BOLD),
+                theme.selection_style(),
+            )
         } else {
-            Style::default()
+            (Style::default(), Style::default())
         };
         let meta_style = if is_cur {
             Style::default()
@@ -239,7 +282,7 @@ fn render_history_list(
             Style::default().fg(theme.text_muted)
         };
         lines.push(Line::from(vec![
-            Span::styled(prefix, style),
+            Span::styled(prefix, prefix_style),
             Span::styled(mid, style),
             Span::styled(" ".repeat(pad), style),
             Span::styled(right_meta, meta_style),
@@ -285,7 +328,7 @@ fn build_history_preview_text(entry: &HistoryEntry, width: u16, theme: &Theme) -
     )));
     if entry.source_text.trim().is_empty() {
         lines.push(Line::from(Span::styled(
-            "[Image]",
+            "(empty)",
             Style::default().fg(theme.text_secondary),
         )));
     } else {

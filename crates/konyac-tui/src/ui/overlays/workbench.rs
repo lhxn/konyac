@@ -64,8 +64,19 @@ pub fn render(frame: &mut Frame, area: Rect, app: &App, ui: &mut UiState, theme:
     }
     title.push(' ');
 
-    let (popup, body_all, hint_area) =
-        render_modal_frame(frame, area, 90, 86, 40, 12, &title, theme.accent, icons);
+    let (popup, body_all, hint_area) = render_modal_frame(
+        frame,
+        area,
+        90,
+        86,
+        40,
+        12,
+        &title,
+        theme.accent,
+        icons,
+        theme,
+    );
+    ui.hit_map.overlay_rect = Some(popup);
 
     let wide = body_all.width >= 72;
     ui.metrics.workbench_wide = wide;
@@ -274,18 +285,33 @@ fn render_workbench_list(
             .pending_save_after_load
             .contains_key(&(wb.snapshot.id, row.row_id));
         let (badge, badge_color) = wb_row_badge(row, icons, app.spinner_tick, pending_save, theme);
-        let mark = if is_cur { icons.caret } else { " " };
-        let prefix = format!("{mark} {check}");
+        let mark = if is_cur {
+            if icons.mode == crate::config::IconMode::Ascii {
+                icons.caret
+            } else {
+                crate::ui::widgets::tabs::bar_glyph(icons)
+            }
+        } else {
+            " "
+        };
+        let mark_str = format!("{mark} ");
+        let prefix = format!("{mark_str}{check}");
         let suffix = format!(" [{badge}]");
         let mid_budget = w.saturating_sub(prefix.width() + suffix.width());
         let label_raw = format!("{} · {}", row.lemma, row.preview_gloss);
         let label = truncate_to_width(&label_raw, mid_budget);
         let pad = w.saturating_sub(prefix.width() + label.width() + suffix.width());
 
-        let base_style = if is_cur {
-            theme.selection_style()
+        let (mark_style, base_style) = if is_cur {
+            (
+                Style::default()
+                    .fg(theme.accent)
+                    .bg(theme.selection_bg)
+                    .add_modifier(Modifier::BOLD),
+                theme.selection_style(),
+            )
         } else {
-            Style::default()
+            (Style::default(), Style::default())
         };
         let badge_style = if is_cur {
             Style::default()
@@ -296,7 +322,8 @@ fn render_workbench_list(
             Style::default().fg(badge_color)
         };
         lines.push(Line::from(vec![
-            Span::styled(prefix, base_style),
+            Span::styled(mark_str, mark_style),
+            Span::styled(check.to_string(), base_style),
             Span::styled(label, base_style),
             Span::styled(" ".repeat(pad), base_style),
             Span::styled(suffix, badge_style),

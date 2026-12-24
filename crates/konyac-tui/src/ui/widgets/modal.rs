@@ -2,7 +2,7 @@ use crate::app::App;
 use crate::ui::icons::IconSet;
 use crate::ui::theme::Theme;
 use crate::ui::widgets::keycaps::render_keycap_bar;
-use crate::ui::widgets::panel::card_h_pad;
+use crate::ui::widgets::panel::{card_h_pad, render_divider};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
@@ -78,12 +78,24 @@ pub fn render_modal_frame(
     title: &str,
     border_color: Color,
     icons: IconSet,
+    theme: &Theme,
 ) -> (Rect, Rect, Rect) {
     let popup = centered_rect_clamped(percent_x, percent_y, min_w, min_h, area);
+    frame
+        .buffer_mut()
+        .set_style(area, Style::default().add_modifier(Modifier::DIM));
     frame.render_widget(Clear, popup);
     let block = modal_block(title, border_color, icons);
     let (body, bottom) = modal_layout(block.inner(popup));
     frame.render_widget(block, popup);
+    if bottom.y > body.bottom() && bottom.width > 0 {
+        render_divider(
+            frame,
+            Rect::new(bottom.x, bottom.y - 1, bottom.width, 1),
+            theme,
+            icons,
+        );
+    }
     (popup, body, bottom)
 }
 
@@ -97,6 +109,6 @@ pub fn render_modal_bottom(
     if app.active_toast().is_some() {
         crate::ui::render_toast_bar(frame, area, app, theme);
     } else {
-        render_keycap_bar(frame, area, items, theme, false, false, " ");
+        render_keycap_bar(frame, area, items, theme, false, false, "  ");
     }
 }

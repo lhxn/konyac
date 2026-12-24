@@ -59,22 +59,22 @@ impl Theme {
             ThemeMode::Dark => Self {
                 key,
                 accent,
-                topbar_bg: Color::Indexed(236),
-                capsule_bg: Color::Indexed(234),
-                capsule_active_bg: Color::Indexed(239),
-                selection_bg: Color::Indexed(237),
+                topbar_bg: Color::Reset,
+                capsule_bg: Color::Reset,
+                capsule_active_bg: Color::DarkGray,
+                selection_bg: Color::DarkGray,
                 pill_fg: Color::Black,
                 insert_bg: Color::Green,
                 text: Color::White,
                 text_secondary: Color::Gray,
                 text_muted: Color::DarkGray,
-                topbar_muted: Color::Indexed(250),
-                text_dim: Color::Indexed(245),
+                topbar_muted: Color::Gray,
+                text_dim: Color::DarkGray,
                 border_focused: accent,
                 border_unfocused: Color::DarkGray,
                 divider: Color::DarkGray,
-                capsule_sep: Color::Indexed(244),
-                capsule_ascii_edge: Color::Indexed(245),
+                capsule_sep: Color::DarkGray,
+                capsule_ascii_edge: Color::DarkGray,
                 success: Color::LightGreen,
                 warning: Color::LightYellow,
                 error: Color::LightRed,
@@ -87,22 +87,22 @@ impl Theme {
             ThemeMode::Light => Self {
                 key,
                 accent,
-                topbar_bg: Color::Indexed(254),
-                capsule_bg: Color::Indexed(252),
-                capsule_active_bg: Color::Indexed(255),
+                topbar_bg: Color::Reset,
+                capsule_bg: Color::Reset,
+                capsule_active_bg: Color::Indexed(253),
                 selection_bg: Color::Indexed(253),
                 pill_fg: Color::White,
                 insert_bg: Color::Green,
                 text: Color::Black,
                 text_secondary: Color::Indexed(238),
-                text_muted: Color::Indexed(243),
-                topbar_muted: Color::Indexed(240),
-                text_dim: Color::Indexed(244),
+                text_muted: Color::Indexed(244),
+                topbar_muted: Color::Indexed(241),
+                text_dim: Color::Indexed(246),
                 border_focused: accent,
-                border_unfocused: Color::Indexed(247),
-                divider: Color::Indexed(249),
-                capsule_sep: Color::Indexed(246),
-                capsule_ascii_edge: Color::Indexed(244),
+                border_unfocused: Color::Indexed(250),
+                divider: Color::Indexed(251),
+                capsule_sep: Color::Indexed(250),
+                capsule_ascii_edge: Color::Indexed(246),
                 success: Color::Green,
                 warning: Color::Indexed(136),
                 error: Color::Red,
@@ -152,17 +152,18 @@ impl Theme {
     }
 
     pub fn title_style(&self, focused: bool) -> Style {
-        let fg = if focused {
-            self.accent
+        if focused {
+            Style::default()
+                .fg(self.accent)
+                .add_modifier(Modifier::BOLD)
         } else {
-            self.text_secondary
-        };
-        Style::default().fg(fg).add_modifier(Modifier::BOLD)
+            Style::default().fg(self.text_muted)
+        }
     }
 
     pub fn selection_style(&self) -> Style {
         Style::default()
-            .fg(self.accent)
+            .fg(self.text)
             .bg(self.selection_bg)
             .add_modifier(Modifier::BOLD)
     }
@@ -178,10 +179,11 @@ impl Theme {
     }
 
     pub fn keycap_label_style(&self, dimmed: bool) -> Style {
+        let base = Style::default().fg(self.text_muted);
         if dimmed {
-            Style::default().fg(self.text_muted)
+            base.add_modifier(Modifier::DIM)
         } else {
-            Style::default().fg(self.text_secondary)
+            base
         }
     }
 }
@@ -196,16 +198,17 @@ mod tests {
         let light = Theme::resolve(ThemeMode::Light, AccentColor::Cyan);
         let ansi = Theme::resolve(ThemeMode::Ansi, AccentColor::Cyan);
 
-        assert_eq!(dark.topbar_bg, Color::Indexed(236));
+        assert_eq!(dark.topbar_bg, Color::Reset);
+        assert_eq!(dark.capsule_active_bg, Color::DarkGray);
         assert_eq!(dark.text, Color::White);
-        assert_eq!(light.topbar_bg, Color::Indexed(254));
+        assert_eq!(light.topbar_bg, Color::Reset);
+        assert_eq!(light.capsule_active_bg, Color::Indexed(253));
         assert_eq!(light.text, Color::Black);
         assert_eq!(ansi.topbar_bg, Color::Reset);
         assert_eq!(ansi.text, Color::Reset);
 
-        assert_ne!(dark.capsule_bg, light.capsule_bg);
-        assert_ne!(dark.capsule_bg, ansi.capsule_bg);
         assert_ne!(light.selection_bg, dark.selection_bg);
+        assert_ne!(light.capsule_active_bg, dark.capsule_active_bg);
 
         let light_white = Theme::resolve(ThemeMode::Light, AccentColor::White);
         assert_eq!(light_white.accent, Color::Black);

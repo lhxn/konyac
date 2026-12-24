@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Hyprland + Ghostty. Bare invocation toggles, --selection translates.
+set -euo pipefail
+umask 077
+
+app_id=org.omarchy.KonyacTranslate
+runtime_dir="${XDG_RUNTIME_DIR:?}"
+socket="$runtime_dir/konyac-popup.sock"
+tui="$HOME/.local/bin/konyac-tui"
+[[ -x $tui ]] || tui=$(command -v konyac-tui)
+
+notify() {
+    notify-send -a Konyac -t 3500 "Konyac" "$1" || printf '%s\n' "$1" >&2
+}
+
+running() {
+    busctl --user status "$app_id" >/dev/null 2>&1
+}
+
+toggle() {
+    gapplication action "$app_id" toggle-quick-terminal
+}
+
+case ${1:-} in
+    --run) exec "$tui" --popup --listen "$socket" ;;
+    --selection) selection=true ;;
+    '') selection=false ;;
+    *) printf 'Usage: konyac-popup [--selection]\n' >&2; exit 2 ;;
+esac
+
+# Capture before changing focus. Keep the selection out of argv and unlinked
+# while Ghostty starts. A normal toggle never reads PRIMARY, even on startup.
+if "$selection"; then
+    file=$(mktemp "$runtime_dir/konyac-selection.XXXXXX")
+    trap 'rm -f -- "$file"' EXIT
+    limit=$((12 * 1024 * 1024))
+    ok=true
+    timeout 1 wl-paste --primary --no-newline --type text 2>/dev/null \
+        | head -c "$((limit + 1))" >"$file" || ok=false
+    if (( $(stat -c %s "$file") > limit )); then
+        notify '选区超过 12 MiB，请缩短后重试'
+        exit 1
+    fi
+    if ! "$ok" || ! grep -q '[^[:space:]]' "$file"; then
+        notify '请先选中要翻译的文本'
+        exit 0
+    fi
+    exec 3<"$file"
+    rm -f -- "$file"
+    trap - EXIT
+    context=$(hyprctl -j activewindow | jq -r '
+        [(.class // ""), (.title // "")]
+        | map(gsub("[\r\n]+"; " ") | select(length > 0))
+        | join(": ") | .[0:200]
+    ') || context=''
+fi
+
+exec 9>"$runtime_dir/konyac-popup.lock"
+flock -w 5 9 || { notify '翻译窗口正在启动，请稍后重试'; exit 1; }
+
+previous_socket=''
+if running; then
+    if ! "$selection"; then
+        toggle
+        exit 0
+    fi
+    # A selection request must never toggle an already visible popup off.
+    visible=$(hyprctl -j layers | jq -r 'any(.. | objects; .namespace == "konyac-translate")')
+    if [[ $visible != true ]]; then toggle; fi
+else
+    # A killed popup can leave a stale socket. Wait for the new listener.
+    previous_socket=$(stat -c '%i:%z' "$socket" 2>/dev/null || true)
+    launcher=$(realpath "$0")
+    # Forward tab navigation as CSI u only in this popup. Ghostty normally
+    # consumes Ctrl+Tab, and legacy Ctrl+digit encodings can alias other keys.
+    tab_keys=('--keybind=ctrl+tab=csi:9;5u' '--keybind=ctrl+shift+tab=csi:9;6u')
+    for digit in {1..9}; do
+        tab_keys+=("--keybind=ctrl+$digit=csi:$((48 + digit));5u")
+    done
+    ghostty "${tab_keys[@]}" \
+        --class="$app_id" --gtk-single-instance=true --initial-window=false \
+        --quit-after-last-window-closed=true --quit-after-last-window-closed-delay= \
+        --confirm-close-surface=false --quick-terminal-position=center \
+        --quick-terminal-size=960px,620px --quick-terminal-screen=mouse \
+        --quick-terminal-autohide=false --quick-terminal-keyboard-interactivity=exclusive \
+        --gtk-quick-terminal-layer=overlay --gtk-quick-terminal-namespace=konyac-translate \
+        --command="\"$launcher\" --run" </dev/null 3<&- 9>&- &
+    ghostty_pid=$!
+    opened=false
+    for attempt in {1..40}; do
+        if running && toggle 2>/dev/null; then opened=true; break; fi
+        kill -0 "$ghostty_pid" 2>/dev/null || break
+        sleep 0.075
+    done
+    if ! "$opened"; then
+        kill "$ghostty_pid" 2>/dev/null || true
+        notify '无法启动翻译窗口'
+        exit 1
+    fi
+fi
+
+if "$selection"; then
+    for attempt in {1..50}; do
+        if [[ -S $socket && $(stat -c '%i:%z' "$socket" 2>/dev/null) != "$previous_socket" ]]; then
+            break
+        fi
+        sleep 0.05
+    done
+    if ! result=$("$tui" --send-selection "$socket" --context="$context" <&3 2>&1); then
+        notify "${result:-无法发送选区，请确认翻译窗口版本}"
+        exit 1
+    fi
+    exec 3<&-
+fi
+exec 9>&-
+if [[ -n ${ghostty_pid:-} ]]; then wait "$ghostty_pid"; fi

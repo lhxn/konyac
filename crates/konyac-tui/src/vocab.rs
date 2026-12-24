@@ -70,14 +70,21 @@ pub enum VocabModal {
     TipForm {
         entry: EntryDetail,
         tip: Option<EntryTip>,
-        form: EntryForm,
+        form: Box<crate::app::TipPreviewEditState>,
     },
 }
 
 impl VocabModal {
     pub fn form_mut(&mut self) -> Option<&mut EntryForm> {
         match self {
-            Self::EditEntry { form, .. } | Self::TipForm { form, .. } => Some(form),
+            Self::EditEntry { form, .. } => Some(form),
+            _ => None,
+        }
+    }
+
+    pub fn tip_editor_mut(&mut self) -> Option<&mut crate::app::TipPreviewEditState> {
+        match self {
+            Self::TipForm { form, .. } => Some(form.as_mut()),
             _ => None,
         }
     }
@@ -95,24 +102,23 @@ impl VocabModal {
     }
 
     pub fn tip_form(entry: EntryDetail, tip: Option<EntryTip>) -> Self {
-        let form = EntryForm {
-            fields: [
-                tip.as_ref()
-                    .map_or(TipKind::Note, |tip| tip.kind.clone())
-                    .as_str()
-                    .to_owned()
-                    .into(),
-                tip.as_ref()
-                    .and_then(|tip| tip.title.clone())
-                    .unwrap_or_default()
-                    .into(),
-                tip.as_ref()
-                    .map(|tip| tip.content.clone())
-                    .unwrap_or_default()
-                    .into(),
-            ],
-            selected: 0,
+        let (kind, title, content, field) = match &tip {
+            Some(existing) => (
+                existing.kind.clone(),
+                existing.title.clone().unwrap_or_default(),
+                existing.content.clone(),
+                crate::app::TipEditField::Content,
+            ),
+            None => (
+                TipKind::Note,
+                String::new(),
+                String::new(),
+                crate::app::TipEditField::Title,
+            ),
         };
+        let form = Box::new(crate::app::TipPreviewEditState::from_parts(
+            kind, title, content, field,
+        ));
         Self::TipForm { entry, tip, form }
     }
 
@@ -159,20 +165,8 @@ impl VocabModal {
                 )
             }
             Self::TipForm { entry, tip, form } => {
-                let [kind, title, content] = &form.fields;
-                let kind = match kind.value.trim() {
-                    "mnemonic" => TipKind::Mnemonic,
-                    "etymology" => TipKind::Etymology,
-                    "contrast" => TipKind::Contrast,
-                    "usage" => TipKind::Usage,
-                    "note" => TipKind::Note,
-                    _ => {
-                        return Err(
-                            "Tip kind must be mnemonic, etymology, contrast, usage, or note",
-                        );
-                    }
-                };
-                let content = content.value.trim();
+                let kind = form.kind.clone();
+                let content = form.content.trim();
                 if content.is_empty() {
                     return Err("Enter tip content");
                 }
@@ -183,7 +177,7 @@ impl VocabModal {
                         PatchTipRequest {
                             expected_revision: entry.revision,
                             kind: Some(kind),
-                            title: nullable(&title.value),
+                            title: nullable(&form.title),
                             content: Some(content.to_owned()),
                             sense_id: PatchField::Omitted,
                         },
@@ -194,7 +188,7 @@ impl VocabModal {
                         request: AttachTipRequest {
                             sense_id: None,
                             kind: kind.as_str().to_owned(),
-                            title: Some(title.value.trim().to_owned()).filter(|s| !s.is_empty()),
+                            title: Some(form.title.trim().to_owned()).filter(|s| !s.is_empty()),
                             content: content.to_owned(),
                             source: TipSource::Manual.as_str().to_owned(),
                         },

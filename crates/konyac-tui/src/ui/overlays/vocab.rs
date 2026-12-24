@@ -1,3 +1,4 @@
+use super::render_tip_edit_form;
 use crate::app::App;
 use crate::ui::hints::modal_hints_for;
 use crate::ui::icons::IconSet;
@@ -31,7 +32,7 @@ pub fn render(
         VocabModal::TipForm { tip: Some(_), .. } => (icons.tip, "Edit Tip", theme.accent),
         VocabModal::TipForm { tip: None, .. } => (icons.tip, "Add Tip", theme.accent),
     };
-    let (_popup, body, footer) = render_modal_frame(
+    let (popup, body, footer) = render_modal_frame(
         frame,
         area,
         74,
@@ -41,7 +42,9 @@ pub fn render(
         &format!(" {icon}{title} "),
         color,
         icons,
+        theme,
     );
+    ui.hit_map.overlay_rect = Some(popup);
 
     let pending = app.vocab.pending_mutation.is_some();
     let retry = app.vocab.retry_mutation.is_some();
@@ -78,23 +81,43 @@ pub fn render(
                 .skip(first)
                 .take(rows)
                 .map(|(index, sense)| {
+                    use unicode_width::UnicodeWidthStr;
                     let is_sel = index == *selected;
-                    let (marker, style) = if is_sel {
-                        (
-                            icons.caret,
-                            Style::default()
-                                .fg(color)
-                                .bg(theme.selection_bg)
-                                .add_modifier(Modifier::BOLD),
-                        )
+                    let w = usize::from(body.width);
+                    let marker = if is_sel {
+                        if icons.mode == crate::config::IconMode::Ascii {
+                            icons.caret
+                        } else {
+                            crate::ui::widgets::tabs::bar_glyph(icons)
+                        }
                     } else {
-                        (" ", Style::default().fg(theme.text_secondary))
+                        " "
                     };
-                    let line = truncate_to_width(
-                        &format!("{marker} [{}] {}", sense.pos, sense.gloss),
-                        usize::from(body.width),
+                    let prefix = format!("{marker} ");
+                    let text = truncate_to_width(
+                        &format!("[{}] {}", sense.pos, sense.gloss),
+                        w.saturating_sub(prefix.width()),
                     );
-                    Line::styled(line, style)
+                    let pad = w.saturating_sub(prefix.width() + text.width());
+                    if is_sel {
+                        let sel = theme.selection_style();
+                        Line::from(vec![
+                            Span::styled(
+                                prefix,
+                                Style::default()
+                                    .fg(color)
+                                    .bg(theme.selection_bg)
+                                    .add_modifier(Modifier::BOLD),
+                            ),
+                            Span::styled(text, sel),
+                            Span::styled(" ".repeat(pad), sel),
+                        ])
+                    } else {
+                        Line::from(vec![
+                            Span::raw(prefix),
+                            Span::styled(text, Style::default().fg(theme.text_secondary)),
+                        ])
+                    }
                 })
                 .collect();
             let row_count = lines.len();
@@ -141,15 +164,9 @@ pub fn render(
             theme,
             icons,
         ),
-        VocabModal::TipForm { form, .. } => render_form(
-            frame,
-            body,
-            form,
-            ["Kind", "Title", "Content"],
-            !pending && !retry,
-            theme,
-            icons,
-        ),
+        VocabModal::TipForm { form, .. } => {
+            render_tip_edit_form(frame, body, form, !pending && !retry, ui, theme, icons);
+        }
     }
 }
 

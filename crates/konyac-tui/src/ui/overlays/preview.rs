@@ -1,25 +1,17 @@
-use super::{coverage_banner, saved_sense_lines};
-use crate::app::{
-    App, CardPreviewState, SaveState, SaveTarget, TipAttachTarget, TipEditField,
-    TipPreviewEditState, TipPreviewState,
-};
-use crate::editor_layout::WrappedEditorLayout;
+use super::{coverage_banner, render_tip_edit_form, saved_sense_lines};
+use crate::app::{App, CardPreviewState, SaveState, SaveTarget, TipAttachTarget, TipPreviewState};
 use crate::markdown::{render_markdown, wrap_plain_text, wrap_spans};
-use crate::schemas::TipKind;
-use crate::ui::anchored_viewport_skip;
 use crate::ui::card::{card_content, card_heading};
 use crate::ui::hints::modal_hints_for;
-use crate::ui::icons::IconSet;
 use crate::ui::icons_for;
 use crate::ui::state::{ListHitArea, PreviewBodyCache, UiState};
 use crate::ui::theme::Theme;
 use crate::ui::truncate_to_width;
 use crate::ui::visible_cached_lines;
-use crate::ui::widgets::input::render_single_line_input;
 use crate::ui::widgets::modal::{render_modal_bottom, render_modal_frame};
 use crate::ui::widgets::panel::render_scrollbar;
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Direction, Layout, Position, Rect};
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::Paragraph;
@@ -76,7 +68,9 @@ pub fn render_card_preview(
         &format!(" {}Card Preview ", icons.card),
         theme.accent,
         icons,
+        theme,
     );
+    ui.hit_map.overlay_rect = Some(popup);
     ui.metrics.card_preview_viewport_height = body.height;
     let save_key = app.config.keybindings.card_preview.save.to_string();
     let mast_key = app
@@ -261,7 +255,7 @@ pub fn render_tip_preview(
     } else {
         format!(" {}Tip Preview ", icons.tip)
     };
-    let (_popup, body, hint_area) = render_modal_frame(
+    let (popup, body, hint_area) = render_modal_frame(
         frame,
         area,
         76,
@@ -271,7 +265,9 @@ pub fn render_tip_preview(
         &modal_title,
         theme.accent,
         icons,
+        theme,
     );
+    ui.hit_map.overlay_rect = Some(popup);
     let save_key = app.config.keybindings.tip_preview.save.to_string();
     let esc_key = app.config.keybindings.global.back.to_string();
 
@@ -313,7 +309,7 @@ pub fn render_tip_preview(
             if let Some(edit) = editing {
                 let hints = modal_hints_for(app, icons.spinner(app.spinner_tick));
                 render_modal_bottom(frame, app, hint_area, &hints, theme);
-                render_tip_edit_form(frame, body, edit, ui, theme, icons);
+                render_tip_edit_form(frame, body, edit, true, ui, theme, icons);
                 return;
             }
             let (tip_area, target_area) = if body.height >= 7 {
@@ -518,168 +514,6 @@ pub fn render_tip_preview(
                     row_count: targets.len(),
                 });
             }
-        }
-    }
-}
-
-fn render_tip_edit_form(
-    frame: &mut Frame,
-    area: Rect,
-    edit: &TipPreviewEditState,
-    ui: &mut UiState,
-    theme: &Theme,
-    icons: IconSet,
-) {
-    ui.hit_map.overlay_list = None;
-    ui.hit_map.overlay_scroll = None;
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Min(1),
-        ])
-        .split(area);
-    let kind_area = chunks[0];
-    let title_area = chunks[1];
-    let label_area = chunks[2];
-    let content_area = chunks[3];
-
-    let kind_focused = edit.field == TipEditField::Kind;
-    let mut kind_spans = vec![Span::styled(
-        if kind_focused {
-            format!("{} Kind: ", icons.caret)
-        } else {
-            "  Kind: ".to_string()
-        },
-        if kind_focused {
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(theme.text_secondary)
-        },
-    )];
-    for kind in TipKind::ALL {
-        let active = kind == edit.kind;
-        let style = if active && kind_focused {
-            Style::default()
-                .fg(theme.pill_fg)
-                .bg(theme.accent)
-                .add_modifier(Modifier::BOLD)
-        } else if active {
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(theme.text_muted)
-        };
-        kind_spans.push(Span::styled(format!(" {} ", kind.as_str()), style));
-        kind_spans.push(Span::raw(" "));
-    }
-    frame.render_widget(Paragraph::new(Line::from(kind_spans)), kind_area);
-
-    let title_focused = edit.field == TipEditField::Title;
-    if title_focused {
-        render_single_line_input(
-            frame,
-            title_area,
-            Span::styled(
-                format!("{} Title: ", icons.caret),
-                Style::default()
-                    .fg(theme.accent)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            &edit.title,
-            edit.title_cursor,
-            theme,
-        );
-    } else {
-        let title_text = if edit.title.trim().is_empty() {
-            Span::styled("(optional)", Style::default().fg(theme.text_muted))
-        } else {
-            Span::styled(edit.title.clone(), Style::default().fg(theme.text))
-        };
-        frame.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::styled("  Title: ", Style::default().fg(theme.text_secondary)),
-                title_text,
-            ])),
-            title_area,
-        );
-    }
-
-    let content_focused = edit.field == TipEditField::Content;
-    frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            if content_focused {
-                format!("{} Content (Markdown):", icons.caret)
-            } else {
-                "  Content (Markdown):".to_string()
-            },
-            if content_focused {
-                Style::default()
-                    .fg(theme.accent)
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default().fg(theme.text_secondary)
-            },
-        ))),
-        label_area,
-    );
-
-    let inner_content = Rect {
-        x: content_area.x.saturating_add(2),
-        width: content_area.width.saturating_sub(2),
-        ..content_area
-    };
-    if inner_content.width == 0 || inner_content.height == 0 {
-        return;
-    }
-    ui.metrics.tip_edit_content_width = inner_content.width;
-    let layout = WrappedEditorLayout::build(&edit.content, inner_content.width);
-    let (cursor_row, cursor_col) = if content_focused {
-        layout.cursor_pos(edit.content_cursor)
-    } else {
-        (0, 0)
-    };
-    let visible_height = inner_content.height as usize;
-    let skip = anchored_viewport_skip(
-        layout.visual_rows(),
-        visible_height,
-        cursor_row,
-        content_focused,
-    );
-    if edit.content.is_empty() {
-        frame.render_widget(
-            Paragraph::new(Span::styled(
-                "Enter tip content in Markdown...",
-                Style::default().fg(theme.text_muted),
-            )),
-            inner_content,
-        );
-    } else {
-        let lines: Vec<Line> = layout
-            .lines()
-            .iter()
-            .skip(skip)
-            .take(visible_height)
-            .map(|line| Line::from(Span::styled(line.as_str(), Style::default().fg(theme.text))))
-            .collect();
-        frame.render_widget(Paragraph::new(lines), inner_content);
-    }
-    if content_focused {
-        let visible_row = cursor_row.saturating_sub(skip);
-        if visible_row < visible_height {
-            let cx = inner_content.x
-                + cursor_col.min(inner_content.width.saturating_sub(1) as usize) as u16;
-            let cy = inner_content.y + visible_row as u16;
-            frame.set_cursor_position(Position { x: cx, y: cy });
         }
     }
 }

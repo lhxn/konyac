@@ -71,7 +71,7 @@ konyac-tui [OPTIONS] [TEXT]...
 ## 3. 3 主工作区 Tab + 1 上下文追问子视图架构
 
 系统采用**3 个并列一级工作区（`Translate` │ `Wordbook` │ `Review`）+ 1 个上下文钻取子视图（`Followup`）**的一级扁平导航模型：
-- **Topbar 左导航右状态分区与统一 Tab 胶囊**：顶栏采用严格左右语义分离——**左侧仅放模式指示 + 统一分段 Tab 胶囊**（Nerd Font `...`、Unicode `▕...▏`、ASCII `[...]`；深槽底色配高亮激活段；剩余宽度充足时在 `>= 64` 列展示全部 3 项 `Translate │ Wordbook │ Review (N)`，否则平滑折叠为单激活项胶囊；`--popup` 的 `Translate` 保留 `Translate[Pop]`，`Followup` 显示来源面包屑）；**右侧集中展示全部状态与上下文**（目标语言 / `Wordbook` 语言对与 `status/kind` 筛选状态 / 历史计数 / 模型 / `konyac` 与 `vocabd` 在线与读写健康 / 后台活动微调器），按优先级自适应裁剪并保留 1 列右边距（宽屏完整展示模型名，窄屏动态截断模型名以优先保留关键健康与筛选信息；配合 `TtyBackend` 在长空白间距后强制重定位光标，避免 Nerd Font 宽度漂移导致右端裁切）。
+- **Topbar 左导航右状态分区与统一 `▎` 竖条 Tab**：顶栏采用画布原生底色（Dark/Light/ANSI 均与终端背景无缝融合）与严格左右语义分离——**左侧放模式指示 + `▎` 左竖条激活 Tab**（`NORMAL` 采用轻盈 `● NORMAL` 状态灯以免与激活 Tab 竞争，`INSERT`/`SEARCH` 保持醒目实色药丸，激活 Tab 采用 `▎` accent 竖条配 `capsule_active_bg` 柔光底面，ASCII 回退为 `[...]`；剩余宽度充足时在 `>= 64` 列展示全部 3 项 `Translate Wordbook Review (N)`，否则平滑折叠为单激活项；`--popup` 的 `Translate` 保留 `Translate[Pop]`，`Followup` 显示来源面包屑；多会话 `--popup` 模式下顶部渲染 **1 行会话栏**，同样使用 `▎` 竖条激活项与水池宽度分配，矮终端自动回退到底部状态栏 `N/M` 计数）；**右侧集中展示全部状态与上下文**（目标语言 / `Wordbook` 语言对与 `status/kind` 筛选状态 / 历史计数 / 模型 / `konyac` 与 `vocabd` 在线与读写健康 / 后台活动微调器），按优先级自适应裁剪并保留 1 列右边距。双栏工作区（`Translate` / `Wordbook`）之间留出 1 列呼吸间距，列表选中行统一采用 `▎` 左竖条，命令面板右侧实时展示当前值与生效勾标，`Translate` 底部 Workbench 状态条配备细分割线与 `Open` 键位提示，底栏与弹窗底栏使用去方括号排版快捷键提示（弹窗底栏上方配细分割线），空态文案在卡片内水平/垂直居中。
 - **Vocab Workbench 统一保存快捷键**：在 `VocabWorkbench` 中取消冗余的 `S`（Batch）独立快捷键，统一由 `Enter`（`Save` / `Save sel`，入库为 `learning`）与 `m`（`Master` / `Master sel`，入库为 `mastered`）自动适配当前是否有 `Space` 勾选词条：有勾选项时批量顺序保存所有待入库勾选项，无勾选项时保存当前光标所在词条。
 - **`Tab` / `Shift+Tab` 同级循环切换**：在任意一级工作区的 `Normal` 态（且无浮层、无 Wordbook 搜索聚焦、非 Review `Submitting` 提交中）下，按 `Tab` 向前循环 `Translate -> Wordbook -> Review -> Translate`，按 `Shift+Tab`（`BackTab`）反向循环。`--vocab` / `--review` 仅决定初始落点并跳过 stdin/自动翻译，同样可通过 `Tab` / `Shift+Tab` 切到 `Translate`。
 - **动作标签区分**：`Translate` Normal 底栏统一使用 `[v] Extract`（打开 `VocabWorkbench` 抽词）、`[f] Ask`（进入追问）与 `[Tab] Wordbook`（切往词库），消除旧版 `[o] Vocab` 与 `[v] Vocab` 重名冲突；`Wordbook` 底栏显示 `[Tab] Review`，`Review` 底栏显示 `[Tab] Translate`。
@@ -80,15 +80,15 @@ konyac-tui [OPTIONS] [TEXT]...
 
 1. **`View::Translate`（`src/ui/translate.rs`）**：`>= 90` 列左右分栏（42%/58%），`< 90` 列上下堆叠；按 `Tab` 切入 `View::Wordbook`，`Shift+Tab` 切入 `View::Review`。
 2. **`View::Followup`（`src/ui/followup.rs`）**：从当前工作区按 `f`（Ask）钻取进入的上下文追问子视图，顶栏显示来源面包屑（`Translate › Ask` / `Wordbook › Ask` / `Review › Ask`），支持两种追问来源（`FollowupOrigin`）：
-   - **翻译追问（`Translate`）**：围绕当前译文追问（`translate_followup` 独立历史，最多 6 轮非空完成轮次）；按 `t` 提纯 Tip；`Esc` 退回 `View::Translate`。
+   - **翻译追问（`Translate`）**：围绕当前译文追问（`translate_followup` 独立历史，最多 6 轮非空完成轮次）；按 `t` 提纯 Tip；`Esc` 退回 `View::Translate`；问题折行统一保持 `accent` 粗体，`j/k` 在长轮次内先逐行滚动再切轮（`[`/`]` 直接跳上/下轮），点击对话区可直接选中轮次。
    - **词条追问（`Wordbook { entry_id, lemma }` / `Review { entry_id, lemma }`）**：在 Wordbook 或已翻面的 Review 中按 `f` 切入，将 `EntryDetail`（词头、音标、词类、语言对、全部义项与已有 Tips）以被动 JSON 封装进 `word_followup` 独立会话（绝不覆盖翻译追问历史！）；按 `t` 打开 `TipPreview` 并预加载该 `entry_id` 及其义项作为优先挂载目标，保存成功后自动标记并刷新来源词条；`Esc` 退回来源视图并保留列表光标/复习卡片现场。
 3. **`View::Wordbook`（`src/ui/wordbook.rs`, `src/vocab.rs`）**：
    - `>= 90` 列左右分栏（38% 列表 / 62% 详情），`< 90` 列上下堆叠；统一使用图标化面板标题（`Entries · Page X · Y` / `Entry Detail`）、列表内置搜索栏及带状态徽标的高亮词条行（`status/kind` 筛选状态与语言对统一展示在顶栏）；
-   - `/` 实时搜索（`60ms` 防抖）、`s` 状态筛选、`K` 词类筛选、`l`/`L` 语言对切换（首次健康检查按 `language_pairs[0]` 自动初始化）、`n`/`]` 与 `p`/`[` 游标翻页（第 2 页起传 `include_total=false`）、`m`/`S` 标熟/暂停、`e` 编辑元数据、`t`/`T` 新增/编辑 Tip、`{`/`}` 选中 Tip、`x` 删除 Tip；
+   - `/` 实时搜索（`60ms` 防抖，聚焦时顶栏模式徽标切换为 `SEARCH`）、`s` 状态筛选、`K` 词类筛选、`l`/`L` 语言对切换（首次健康检查按 `language_pairs[0]` 自动初始化）、`n`/`]` 与 `p`/`[` 游标翻页（第 2 页起传 `include_total=false`）、`m`/`S` 标熟/暂停、`e` 编辑元数据、`t`/`T` 新增/编辑 Tip（复用多行 Markdown 编辑器：`Kind` / `Title` / 多行 `Content`，`Ctrl+S` 或 `Alt+Enter` 提交）、`{`/`}` 选中 Tip、`x` 删除 Tip；
    - **删除能力**：`d` 触发删除整条词条确认弹窗（底栏显式露出 `[d] Del`）；`D` 触发删除单个义项选择弹窗（仅当 `senses.len() > 1` 时可用，仅剩 1 条义项时在底栏提示禁止删除并引导按 `d` 删词条）；
    - `f` 进入该词条的 AI 追问；`Tab` 切至 `View::Review`，`Shift+Tab` 切至 `View::Translate`；`Esc` 仅取消浮层或退出/清空搜索，**绝不切换主工作区 Tab**。
 4. **`View::Review`（`src/ui/review.rs`, `src/vocab.rs`）**：
-   - **方案 A（卡片内底部固定操作栏，边框永不跳动）**：`FSRS Review` 卡片恒定占满整个 `workspace` 区域，卡片内部底部固定分割线 + 动作区展示当前状态：
+   - **方案 A（卡片内底部固定操作栏，边框永不跳动）**：`FSRS Review` 卡片恒定占满整个 `workspace` 区域，正面词头在卡片内垂直与水平居中，卡片内部底部固定分割线 + 可点击动作区展示当前状态（`0d` 显示为 `<1d`）：
      - `Hidden`：`[Space] Reveal Answer  [m] Master  [S] Suspend`
      - `Revealed`：分色粗体展示 `[1] Again (Xd)  [2] Hard (Xd)  [3] Good (Xd)  [4] Easy (Xd)`
      - `Submitting`：微调器 + `Saving…`（提交期间锁定 `Tab` / `Shift+Tab` 防止切页竞态）
@@ -103,15 +103,15 @@ konyac-tui [OPTIONS] [TEXT]...
 - **义项列表（`Senses`）**：多义项间严格空 1 行；编号行 `1. [pos]`（`accent` 粗体）+ `gloss`（`White` 粗体）；下属内容统一 **3 格缩进**消除例句外凸：
   - `definition`：默认正文字体，最高可读性；
   - `Usage:` 标签 `Yellow` 粗体 + 正文 `Gray`；
-  - `Collocations:` 标签 `Blue` 粗体 + `·` 分隔搭配词；
+  - `Collocations:` 标签 `theme.info` 粗体 + `·` 分隔搭配词；
   - `Examples:` 3 格缩进 `Green` 引导符 `•` + 原文默认色，5 格缩进译文 `Gray`；
 - **笔记区（`Tips`）**：与义项区空 1 行隔开，`accent` 粗体标题 `Tips (N)`；每条显示 `Yellow` `[kind]` + `White` 粗体标题 + 正文 + `DarkGray` 来源。
 
 ### 3.3 主题系统、纯渲染分离、鼠标命中与统一浮层（`src/ui/`）
 
 - **统一 `Theme` 设计系统（`src/ui/theme.rs`）**：通过 `Theme::resolve(theme, accent_color)` 提供 `dark` / `light` / `ansi` 三套语义调色板（表面底色、面板边框、焦点强调、状态徽标、快捷键键帽、卡片分级配色），生产 UI 模块禁止出现裸 `Color::DarkGray`/`Color::Gray` 字面量。
-- **纯渲染分离与交互热区（`src/ui/state.rs`, `src/tty_handoff.rs`）**：`ui::render(frame, &App, &mut UiState)` 对业务状态 `App` 严格只读；Markdown 增量渲染缓存、列表虚拟状态、滚动上限（`LayoutMetrics`）及鼠标热区（`HitMap`：顶栏 Tab、面板焦点、Wordbook 列表行与详情、Review 翻转与评分按钮、浮层列表/滚动区）全部保存在 `UiState` 中，绘制结束后由主循环调用 `app.sync_ui_metrics(...)` 回写。`mouse = true` 时启用 SGR 鼠标捕获（退出与 panic 时成对发送 `\x1b[?1006l\x1b[?1000l` 清理）。
-- **统一弹窗栈（`Overlay::Vocab`）与声明式提示注册表（`src/ui/overlays/`, `src/ui/hints.rs`, `src/ui/widgets/`）**：合并原双重弹窗状态（废除 `VocabState.modal`，统一归入 `App.overlay` 栈：`ManualPhrase`、`VocabWorkbench`、`History`、`CardPreview`、`TipPreview`、`CommandPalette`、`Help` 与 `Overlay::Vocab` 词库子弹窗）；基础表面、居中弹窗、胶囊 Tab、输入栏、键帽与空态均复用 `src/ui/widgets/*`；`src/ui/hints.rs` 作为唯一真值同时驱动底栏键帽、弹窗底栏提示与 `?` 帮助面板。
+- **纯渲染分离与交互热区（`src/ui/state.rs`, `src/tty_handoff.rs`）**：`ui::render(frame, &App, &mut UiState)` 对业务状态 `App` 严格只读；Markdown 增量渲染缓存、列表虚拟状态、滚动上限（`LayoutMetrics`）及鼠标热区（`HitMap`：顶栏 Tab、面板焦点、`Translate` 原文滚轮与底部工作台状态条、`Followup` 轮次点击选中、Wordbook 列表行与详情、Review 翻转/`Master`/`Suspend`/`Retry`/评分按钮、浮层外点击关闭、History 搜索栏、`Palette`/`History`/`Workbench` 二次点击确认及 `Workbench` 勾选区）全部保存在 `UiState` 中，绘制结束后由主循环调用 `app.sync_ui_metrics(...)` 回写。`mouse = true` 时启用 SGR 鼠标捕获（退出与 panic 时成对发送 `\x1b[?1006l\x1b[?1000l` 清理）。
+- **统一弹窗栈（`Overlay::Vocab`）与声明式提示注册表（`src/ui/overlays/`, `src/ui/hints.rs`, `src/ui/widgets/`）**：所有居中弹窗均对底层背景施加 `Modifier::DIM` 景深压暗并统一使用 `theme.selection_style()` 高亮选中行；`History` 窄屏（`< 72` 列）支持 `Tab` 在列表与译文预览间切换；合并原双重弹窗状态（废除 `VocabState.modal`，统一归入 `App.overlay` 栈：`ManualPhrase`、`VocabWorkbench`、`History`、`CardPreview`、`TipPreview`、`CommandPalette`、`Help` 与 `Overlay::Vocab` 词库子弹窗）；基础表面、居中弹窗、胶囊 Tab、输入栏、键帽与空态均复用 `src/ui/widgets/*`；`src/ui/hints.rs` 作为唯一真值同时驱动底栏键帽、弹窗底栏提示与 `?` 帮助面板（含 `--popup` 多会话快捷键提示）。
 
 ---
 

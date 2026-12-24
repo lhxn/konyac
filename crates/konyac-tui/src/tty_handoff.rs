@@ -1291,6 +1291,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn popup_session_keys_decode_csi_u() {
+        let mut parser = TtyInputParser::default();
+        let mut out = Vec::new();
+        parser.feed(
+            b"\x1b[9;5u\x1b[9;6u\x1b[49;5u\x1b[57;5u",
+            Instant::now(),
+            &mut out,
+        );
+        let ctrl = KeyModifiers::CONTROL;
+        let expected = [
+            (KeyCode::Tab, ctrl),
+            (KeyCode::Tab, ctrl | KeyModifiers::SHIFT),
+            (KeyCode::Char('1'), ctrl),
+            (KeyCode::Char('9'), ctrl),
+        ]
+        .map(|(code, mods)| TtyInputItem::Event(Event::Key(KeyEvent::new(code, mods))));
+        assert_eq!(out, expected);
+    }
+
+    #[test]
     fn parser_compacts_consumed_burst_and_preserves_partial_sequences() {
         let now = Instant::now();
         let mut parser = TtyInputParser::default();
